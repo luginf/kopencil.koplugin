@@ -41,7 +41,7 @@ Unzip the download, copy the `kopencil.koplugin` folder into KOReader's `plugins
 
 - **Kindle:** `koreader/plugins/`
 - **Kobo:** `.adds/koreader/plugins/`
-- **Android:** `koreader/plugins/` in app storage
+- **Android:** `koreader/plugins/` in app storage (will be soon)
 
 > **Upgrading from `pencil.koplugin`:** Remove the old `pencil.koplugin` folder from `plugins/` before installing. Your existing strokes and settings are automatically detected and preserved.
 
