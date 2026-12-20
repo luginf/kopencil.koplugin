@@ -112,7 +112,9 @@ local function httpGet(url, headers, sink_path, max_redirects)
         end
         req_headers["User-Agent"] = req_headers["User-Agent"] or "KOPencil-KOReader"
 
-        local ok_req, code, resp_headers = pcall(req_mod.request, {
+        -- LuaSocket / LuaSec table-form request() returns: (1, status_code, headers, status_line) on success,
+        -- or (nil, err_msg) on network/TLS error!
+        local ok_req, r_ok, code, resp_headers = pcall(req_mod.request, {
             url = cur_url,
             method = "GET",
             headers = req_headers,
@@ -126,7 +128,12 @@ local function httpGet(url, headers, sink_path, max_redirects)
 
         if not ok_req then
             if sink_path then os.remove(sink_path) end
-            return false, tostring(code)
+            return false, tostring(r_ok)
+        end
+
+        if not r_ok then
+            if sink_path then os.remove(sink_path) end
+            return false, tostring(code or "Network error")
         end
 
         local num_code = tonumber(code)
