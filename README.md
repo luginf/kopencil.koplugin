@@ -22,10 +22,9 @@
 > | **Current Version** | `v1.00` |
 > | **Author** | [`yanllsama`](https://github.com/yanllsama) |
 > | **Compatibility** | KOReader (`2026.07+` native stylus hook · automatic bridge on older versions) |
-> | **System File Changes** | None required (no `input.lua` modification) |
 > | **Languages** | 10 languages (`en`, `tr`, `de`, `fr`, `es`, `it`, `pt`, `ru`, `ar`, `ja`) |
 
-**KOPencil** is a fast, minimal stylus annotation, drawing, and highlighting plugin for **KOReader** on e-readers (Kobo, Kindle, Android, and more).
+**KOPencil** is a fast, minimal stylus annotation, drawing, and highlighting plugin for **KOReader** on e-readers (Kobo, Kindle, and more).
 
 KOPencil's **most exciting feature** is **smart EPUB text tracking:** when you increase or decrease the font size, your handwritten notes, underlines, circles, and drawings stay anchored to their words — moving and scaling proportionally right along with the text.
 
@@ -55,7 +54,7 @@ Unzip the download, copy the `kopencil.koplugin` folder into KOReader's `plugins
    - Pick a **Pen Type (`✎▾`)**: `Fineliner`, `Ballpoint`, `Fountain`, `Calligraphy`, or `Graphite`.
    - Adjust stroke thickness smoothly with the **Pen Size** slider.
 4. **Colors & Pen Case:**
-   - Choose from 10 locked preset color swatches; the active color is highlighted with a bold black border, white inner ring, and high-contrast **`✓`**.
+   - Choose from 10 locked preset color swatches; the active color is highlighted with a bold black border, white inner ring, and high-contrast
    - Tap **Color Spectrum ›** (or long-press a color swatch on the edge strip) to pick any custom color. Saved custom colors appear in their own **My Custom Colors** row (up to 5 colors; long-press to remove).
    - Save favorite tool + color + size presets to the **`★` Pen Case** for instant one-tap switching.
 5. **Shape Recognition & Native Text Highlighting:**
@@ -102,7 +101,6 @@ Unzip the download, copy the `kopencil.koplugin` folder into KOReader's `plugins
 
 ## Notes
 
-- **No system file changes required:** Uses KOReader `2026.07+`'s native `registerStylusCallback` hook. On older KOReader versions, a safe runtime bridge activates automatically — `frontend/device/input.lua` is never modified.
 - **Other pen plugins:** Use one pen plugin at a time, as stylus plugins share KOReader's pen input hook.
 - **Zero data loss:** Drawings and settings from older `pencil.koplugin` versions are automatically read and preserved.
 - **Menu options:** The top menu includes `Enabled`, `Clear Current Page`, `Clear All Pages`, `Export`, `Preview Cache`, `Open Toolbar`, and `Advanced Settings`.
