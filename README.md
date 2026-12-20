@@ -24,7 +24,7 @@
 > | **Compatibility** | KOReader (`2026.07+` native stylus hook · automatic bridge on older versions) |
 > | **Languages** | 10 languages (`en`, `tr`, `de`, `fr`, `es`, `it`, `pt`, `ru`, `ar`, `ja`) |
 
-**KOPencil** is a fast, minimal stylus annotation, drawing, and highlighting plugin for **KOReader** on e-readers (Kobo, Kindle, Android, and more).
+**KOPencil** is a fast, minimal stylus annotation, drawing, and highlighting plugin for **KOReader** on e-readers (Kobo, Kindle, and more).
 
 KOPencil's **most exciting feature** is **smart EPUB text tracking:** when you increase or decrease the font size, your handwritten notes, underlines, circles, and drawings stay anchored to their words — moving and scaling proportionally right along with the text.
 
