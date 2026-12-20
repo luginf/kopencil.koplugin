@@ -116,8 +116,8 @@ Special thanks to:
 
 ## Contributing
 
-Bug reports, feature suggestions, translations, and pull requests are welcome via GitHub Issues and Pull Requests.
+KOPencil is under active development, so you may encounter occasional bugs. Please don't hesitate to report them — bug reports, feature suggestions, translations, and pull requests are always welcome via [GitHub Issues](https://github.com/yanllsama/kopencil.koplugin/issues) and Pull Requests.
 
 ## License
 
-Developed by [`yanllsama`](https://github.com/yanllsama).
+MIT (see [`LICENSE`](LICENSE)). Developed by [`yanllsama`](https://github.com/yanllsama).
