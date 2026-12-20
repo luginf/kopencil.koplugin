@@ -3500,8 +3500,7 @@ function Pencil:renderStrokeOffset(bb, stroke, dx, dy)
 
     local is_highlighter = (tool == TOOL_HIGHLIGHTER or tool == TOOL_ACCENT)
     if is_highlighter then
-        -- Seçilen rengi koru, sadece genişliği artır
-        -- (color zaten satır 3710'da stroke.color veya tool_settings rengi olarak alındı)
+        -- Keep the selected color, only widen the stroke for highlighter mode
         width = width * 6
     end
 

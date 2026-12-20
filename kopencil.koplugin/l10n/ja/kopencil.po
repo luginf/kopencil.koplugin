@@ -376,3 +376,15 @@ msgstr "モダンデザイン"
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr "左サイドタブ付きのモダンパネルを使用します。"
+
+msgid "Black Fine"
+msgstr "黒・細字"
+
+msgid "Blue Fountain"
+msgstr "青・万年筆"
+
+msgid "Red Note"
+msgstr "赤・メモ"
+
+msgid "Yellow Highlighter"
+msgstr "黄・蛍光ペン"

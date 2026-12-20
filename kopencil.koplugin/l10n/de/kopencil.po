@@ -376,3 +376,15 @@ msgstr "Modernes Design"
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr "Verwendet das neue schwebende Panel mit seitlichen Tabs."
+
+msgid "Black Fine"
+msgstr "Schwarz Fein"
+
+msgid "Blue Fountain"
+msgstr "Blau Füller"
+
+msgid "Red Note"
+msgstr "Rot Notiz"
+
+msgid "Yellow Highlighter"
+msgstr "Gelb Textmarker"

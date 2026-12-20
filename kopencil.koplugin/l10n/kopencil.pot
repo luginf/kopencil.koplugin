@@ -376,3 +376,15 @@ msgstr ""
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr ""
+
+msgid "Black Fine"
+msgstr ""
+
+msgid "Blue Fountain"
+msgstr ""
+
+msgid "Red Note"
+msgstr ""
+
+msgid "Yellow Highlighter"
+msgstr ""

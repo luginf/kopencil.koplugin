@@ -376,3 +376,15 @@ msgstr "Diseño moderno"
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr "Usa el nuevo panel flotante con pestañas laterales."
+
+msgid "Black Fine"
+msgstr "Negro Fino"
+
+msgid "Blue Fountain"
+msgstr "Azul Pluma"
+
+msgid "Red Note"
+msgstr "Nota Roja"
+
+msgid "Yellow Highlighter"
+msgstr "Resaltador Amarillo"

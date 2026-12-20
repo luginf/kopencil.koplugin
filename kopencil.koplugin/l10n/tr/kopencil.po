@@ -376,3 +376,15 @@ msgstr "Modern tasarım"
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr "Sol kenardan sekmeli yeni açılır panel tasarımını kullanır."
+
+msgid "Black Fine"
+msgstr "Siyah İnce"
+
+msgid "Blue Fountain"
+msgstr "Mavi Dolma"
+
+msgid "Red Note"
+msgstr "Kırmızı Not"
+
+msgid "Yellow Highlighter"
+msgstr "Sarı Fosforlu"

@@ -376,3 +376,15 @@ msgstr "Современный дизайн"
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr "Использовать панель с боковыми вкладками."
+
+msgid "Black Fine"
+msgstr "Чёрный тонкий"
+
+msgid "Blue Fountain"
+msgstr "Синяя перьевая"
+
+msgid "Red Note"
+msgstr "Красная заметка"
+
+msgid "Yellow Highlighter"
+msgstr "Жёлтый маркер"

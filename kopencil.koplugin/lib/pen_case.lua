@@ -38,18 +38,29 @@ local PenCase = {}
 local SETTINGS_KEY = "kopencil_custom_pens"
 
 local DEFAULT_PENS = {
-    { id = "p1", name = "Siyah İnce",    tool = "pen",         style = "fineliner",   width = 3, color_hex = "#000000" },
-    { id = "p2", name = "Mavi Dolma",    tool = "pen",         style = "fountain",    width = 4, color_hex = "#0055CC" },
-    { id = "p3", name = "Kırmızı Not",   tool = "pen",         style = "ballpoint",   width = 3, color_hex = "#D62828" },
-    { id = "p4", name = "Sarı Fosforlu", tool = "highlighter", style = "marker",      width = 6, color_hex = "#FFDD00" },
+    { id = "p1", name = "Black Fine",         tool = "pen",         style = "fineliner",   width = 3, color_hex = "#000000" },
+    { id = "p2", name = "Blue Fountain",      tool = "pen",         style = "fountain",    width = 4, color_hex = "#0055CC" },
+    { id = "p3", name = "Red Note",           tool = "pen",         style = "ballpoint",   width = 3, color_hex = "#D62828" },
+    { id = "p4", name = "Yellow Highlighter", tool = "highlighter", style = "marker",      width = 6, color_hex = "#FFDD00" },
 }
 
-local function copyList(list)
+local DEFAULT_NAME_KEYS = {
+    ["Black Fine"] = true,
+    ["Blue Fountain"] = true,
+    ["Red Note"] = true,
+    ["Yellow Highlighter"] = true,
+}
+
+local function copyList(list, tr)
     local out = {}
     for i, p in ipairs(list) do
+        local pname = p.name
+        if tr and type(pname) == "string" and DEFAULT_NAME_KEYS[pname] then
+            pname = tr(pname)
+        end
         out[i] = {
             id = p.id or ("p" .. tostring(i)),
-            name = p.name,
+            name = pname,
             tool = p.tool or "pen",
             style = p.style or "fineliner",
             width = p.width or 3,
@@ -59,12 +70,12 @@ local function copyList(list)
     return out
 end
 
-function PenCase.load()
+function PenCase.load(tr)
     local saved = G_reader_settings:readSetting(SETTINGS_KEY)
     if type(saved) == "table" and #saved > 0 then
-        return copyList(saved)
+        return copyList(saved, tr)
     end
-    return copyList(DEFAULT_PENS)
+    return copyList(DEFAULT_PENS, tr)
 end
 
 function PenCase.save(pens)
@@ -132,7 +143,7 @@ end
 -- @param on_saved optional callback(saved_pen, idx)
 function PenCase.showEditor(plugin, tr, edit_idx, on_saved)
     local _ = tr
-    local pens = PenCase.load()
+    local pens = PenCase.load(_)
     local existing = edit_idx and pens[edit_idx] or nil
 
     local cur_name = existing and existing.name or (_("My Pen") .. " " .. tostring(#pens + 1))

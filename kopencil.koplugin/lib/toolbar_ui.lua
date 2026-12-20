@@ -5,7 +5,7 @@ v2.71 Upgrades:
 - Smooth Ink-Away style dragging for PopupPanel (InputContainer wrapping MovableContainer).
 - Pen Type picker opens directly over the PopupPanel with a top-right Close (×) button.
 - Preset 10 colors are strictly immutable; saved colors from the Color Spectrum appear in a
-  dedicated "My Saved Colors" (Özel Renklerim) section (tap to apply, hold to delete).
+  dedicated "My Saved Colors" section (tap to apply, hold to delete).
 - DockedStrip (Right/Left/Top):
   * Built-in `<` and `>` page turn buttons (guaranteed GotoViewRel page turns) + outer touch forwarding.
   * Tap on the color swatch opens a parallel quick color palette (vertical beside Left/Right strip,
@@ -920,7 +920,7 @@ function PopupPanel:buildModernFrame()
         end
     else
         -- MY PENS tab inside Modern Layout
-        local saved_pens = PenCase.load()
+        local saved_pens = PenCase.load(_)
         local card_gap = s(10)
         local card_w = math.floor((inner_w - card_gap) / 2)
         local card_h = s(84)
@@ -1413,7 +1413,7 @@ function PopupPanel:buildClassicFrame()
     -- VIEW B: MY PENS / PEN CASE
     -- ========================================================================
     else
-        local saved_pens = PenCase.load()
+        local saved_pens = PenCase.load(_)
         local card_gap = s(12)
         local card_w = math.floor((inner_w - card_gap) / 2)
         local card_h = s(90)
@@ -1669,7 +1669,7 @@ local function showDockedPenCasePopover(plugin, tr, dock_ref)
     local _ = tr
     local sw, sh = Screen:getWidth(), Screen:getHeight()
     local sc = function(v) return Screen:scaleBySize(v) end
-    local saved_pens = PenCase.load()
+    local saved_pens = PenCase.load(_)
     local pad = sc(12)
     local card_w = sc(126)
     local card_h = sc(62)

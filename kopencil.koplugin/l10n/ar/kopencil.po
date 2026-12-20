@@ -376,3 +376,15 @@ msgstr "تصميم عصري"
 
 msgid "Use the side-tabbed floating panel layout."
 msgstr "يستخدم اللوحة العائمة ذات التبويبات الجانبية."
+
+msgid "Black Fine"
+msgstr "أسود رفيع"
+
+msgid "Blue Fountain"
+msgstr "أزرق حبر"
+
+msgid "Red Note"
+msgstr "ملاحظة حمراء"
+
+msgid "Yellow Highlighter"
+msgstr "تمييز أصفر"
