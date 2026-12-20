@@ -388,3 +388,54 @@ msgstr "Rouge Note"
 
 msgid "Yellow Highlighter"
 msgstr "Surligneur Jaune"
+
+msgid "About"
+msgstr "À propos"
+
+msgid "Author"
+msgstr "Auteur"
+
+msgid "Smart EPUB & PDF stylus annotation plugin for KOReader."
+msgstr "Plugin d'annotation au stylet EPUB et PDF intelligent pour KOReader."
+
+msgid "Automatic update check"
+msgstr "Vérification automatique des mises à jour"
+
+msgid "Check GitHub once a day when Wi-Fi is connected."
+msgstr "Vérifie GitHub une fois par jour lorsque le Wi-Fi est connecté."
+
+msgid "Check for Updates"
+msgstr "Vérifier les mises à jour"
+
+msgid "A new version of KOPencil is available!"
+msgstr "Une nouvelle version de KOPencil est disponible !"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Update Now"
+msgstr "Mettre à jour"
+
+msgid "Later"
+msgstr "Plus tard"
+
+msgid "Downloading and installing KOPencil update..."
+msgstr "Téléchargement et installation de la mise à jour de KOPencil..."
+
+msgid "KOPencil updated successfully!\nRestart KOReader now to apply the new version?"
+msgstr "KOPencil a été mis à jour avec succès !\nRedémarrer KOReader maintenant pour appliquer la nouvelle version ?"
+
+msgid "Restart"
+msgstr "Redémarrer"
+
+msgid "Update failed:"
+msgstr "Échec de la mise à jour :"
+
+msgid "Checking for KOPencil updates..."
+msgstr "Recherche de mises à jour de KOPencil..."
+
+msgid "Could not check for updates:"
+msgstr "Impossible de vérifier les mises à jour :"
+
+msgid "KOPencil is up to date!"
+msgstr "KOPencil est à jour !"

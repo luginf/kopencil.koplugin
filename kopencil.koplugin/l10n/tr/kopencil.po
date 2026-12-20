@@ -388,3 +388,54 @@ msgstr "Kırmızı Not"
 
 msgid "Yellow Highlighter"
 msgstr "Sarı Fosforlu"
+
+msgid "About"
+msgstr "Hakkında"
+
+msgid "Author"
+msgstr "Yazar"
+
+msgid "Smart EPUB & PDF stylus annotation plugin for KOReader."
+msgstr "KOReader için akıllı EPUB ve PDF kalem not eklentisi."
+
+msgid "Automatic update check"
+msgstr "Otomatik güncelleme kontrolü"
+
+msgid "Check GitHub once a day when Wi-Fi is connected."
+msgstr "Wi-Fi bağlıyken günde bir kez GitHub'ı kontrol eder."
+
+msgid "Check for Updates"
+msgstr "Güncellemeleri Kontrol Et"
+
+msgid "A new version of KOPencil is available!"
+msgstr "KOPencil'in yeni bir sürümü mevcut!"
+
+msgid "Version"
+msgstr "Sürüm"
+
+msgid "Update Now"
+msgstr "Şimdi Güncelle"
+
+msgid "Later"
+msgstr "Sonra"
+
+msgid "Downloading and installing KOPencil update..."
+msgstr "KOPencil güncellemesi indiriliyor ve kuruluyor..."
+
+msgid "KOPencil updated successfully!\nRestart KOReader now to apply the new version?"
+msgstr "KOPencil başarıyla güncellendi!\nYeni sürümün etkinleşmesi için KOReader şimdi yeniden başlatılsın mı?"
+
+msgid "Restart"
+msgstr "Yeniden Başlat"
+
+msgid "Update failed:"
+msgstr "Güncelleme başarısız:"
+
+msgid "Checking for KOPencil updates..."
+msgstr "KOPencil güncellemeleri kontrol ediliyor..."
+
+msgid "Could not check for updates:"
+msgstr "Güncellemeler kontrol edilemedi:"
+
+msgid "KOPencil is up to date!"
+msgstr "KOPencil güncel!"

@@ -434,7 +434,10 @@ function SettingsUI.show(plugin, tr, initial_tab)
         return opts[1] and opts[1].label or ""
     end
 
-    local function buildCard()
+    local fixed_body_h = nil
+
+    local function buildCard(override_tab)
+        local cur_tab = override_tab or active_tab
         local theme = resolveTheme(plugin)
         local body = VerticalGroup:new{ align = "left" }
 
@@ -448,14 +451,15 @@ function SettingsUI.show(plugin, tr, initial_tab)
         table.insert(body, title_w)
         table.insert(body, VerticalSpan:new{ width = sc(10) })
 
-        -- 4 Tab Pills
+        -- 5 Tab Pills
         local tabs = {
             { id = "general",   label = _("General") },
             { id = "drawing",   label = _("Drawing") },
             { id = "highlight", label = _("Highlight") },
             { id = "export",    label = _("Export") },
+            { id = "about",     label = _("About") },
         }
-        local tab_gap = sc(6)
+        local tab_gap = sc(4)
         local tab_w = math.floor((inner_w - tab_gap * (#tabs - 1)) / #tabs)
         local tab_h = sc(32)
         local tab_row = HorizontalGroup:new{ align = "center" }
@@ -491,7 +495,7 @@ function SettingsUI.show(plugin, tr, initial_tab)
             end
         end
 
-        if active_tab == "general" then
+        if cur_tab == "general" then
             -- 0. Master KOPencil Enabled switch (pill toggle at top!)
             table.insert(body_target, ToggleSwitch.buildRow({
                 width = inner_w,
@@ -677,7 +681,7 @@ function SettingsUI.show(plugin, tr, initial_tab)
                 },
             })
 
-        elseif active_tab == "drawing" then
+        elseif cur_tab == "drawing" then
             addToggles({
                 {
                     title = _("Smart EPUB text tracking"),
@@ -720,7 +724,7 @@ function SettingsUI.show(plugin, tr, initial_tab)
                 },
             })
 
-        elseif active_tab == "highlight" then
+        elseif cur_tab == "highlight" then
             -- Post-highlight behavior selector (2 clean choices: Direct / Show Options)
             table.insert(body_target, TextWidget:new{
                 text = _("After Text Highlight"),
@@ -782,7 +786,7 @@ function SettingsUI.show(plugin, tr, initial_tab)
                 },
             })
 
-        elseif active_tab == "export" then
+        elseif cur_tab == "export" then
             table.insert(body_target, TextWidget:new{
                 text = _("Export your annotated pages with ink & highlights:"),
                 face = sub_face,
@@ -840,12 +844,91 @@ function SettingsUI.show(plugin, tr, initial_tab)
                 },
             }
             table.insert(body_target, export_btns)
+
+        elseif cur_tab == "about" then
+            local ver = (plugin.getVersion and plugin:getVersion()) or "1.02"
+            local about_card_inner = VerticalGroup:new{ align = "left" }
+            table.insert(about_card_inner, TextWidget:new{
+                text = "KOPencil  v" .. tostring(ver),
+                face = title_face,
+                bold = true,
+                fgcolor = theme.title_color,
+                max_width = inner_w - sc(24),
+            })
+            table.insert(about_card_inner, VerticalSpan:new{ width = sc(6) })
+            table.insert(about_card_inner, TextWidget:new{
+                text = _("Author") .. ":  yanllsama",
+                face = lbl_face,
+                bold = true,
+                fgcolor = CHARCOAL,
+                max_width = inner_w - sc(24),
+            })
+            table.insert(about_card_inner, VerticalSpan:new{ width = sc(4) })
+            table.insert(about_card_inner, TextWidget:new{
+                text = "GitHub:  github.com/yanllsama/kopencil.koplugin",
+                face = sub_face,
+                fgcolor = MUTED_TXT,
+                max_width = inner_w - sc(24),
+            })
+            table.insert(about_card_inner, VerticalSpan:new{ width = sc(8) })
+            table.insert(about_card_inner, TextWidget:new{
+                text = _("Smart EPUB & PDF stylus annotation plugin for KOReader."),
+                face = sub_face,
+                fgcolor = CHARCOAL,
+                max_width = inner_w - sc(24),
+            })
+            table.insert(body_target, FrameContainer:new{
+                width = inner_w,
+                bordersize = 1,
+                color = theme.soft_border,
+                background = SURFACE_BG,
+                radius = sc(12),
+                padding = sc(12),
+                margin = 0,
+                [1] = about_card_inner,
+            })
+            table.insert(body_target, VerticalSpan:new{ width = sc(10) })
+            table.insert(body_target, ToggleSwitch.buildRow({
+                width = inner_w,
+                accent_color = theme.accent,
+                title = _("Automatic update check"),
+                subtitle = _("Check GitHub once a day when Wi-Fi is connected."),
+                checked = (plugin.auto_update_check ~= false),
+                callback = function(v)
+                    plugin.auto_update_check = v
+                    plugin:saveSettings()
+                end,
+            }))
+            table.insert(body_target, VerticalSpan:new{ width = sc(10) })
+            local upd_btn = ButtonTable:new{
+                width = inner_w,
+                shrink_unneeded_width = false,
+                buttons = {
+                    {
+                        {
+                            text = _("Check for Updates"),
+                            callback = function()
+                                UIManager:close(dialog)
+                                UIManager:nextTick(function()
+                                    if plugin.checkForUpdates then
+                                        plugin:checkForUpdates(false)
+                                    end
+                                end)
+                            end,
+                        },
+                    },
+                },
+            }
+            table.insert(body_target, upd_btn)
         end
 
-        -- Standardize window height across all 4 tabs so the dialog never jumps in size!
+        -- Standardize window height across ALL 4 tabs (locked to the tallest tab so zero resizing/ghosting!)
         local std_h = math.min(math.floor(sh * 0.54), sc(430))
         local actual_h = tab_body:getSize().h
-        local box_h = math.max(std_h, actual_h)
+        local box_h = math.max(std_h, fixed_body_h or 0, actual_h)
+        if fixed_body_h and actual_h > fixed_body_h then
+            fixed_body_h = actual_h
+        end
         table.insert(body, TopContainer:new{
             dimen = Geom:new{ w = inner_w, h = box_h },
             [1] = tab_body,
@@ -883,6 +966,36 @@ function SettingsUI.show(plugin, tr, initial_tab)
         }
     end
 
+    -- Pre-measure all 5 tabs once so every tab has the EXACT same pixel height (zero ghosting!)
+    do
+        local max_tab_h = 0
+        local orig_qt = plugin.quick_trigger_enabled
+        for _, tid in ipairs({ "general", "drawing", "highlight", "export", "about" }) do
+            if tid == "general" then
+                -- Measure general tab at its tallest state (including corner dropdown row)
+                plugin.quick_trigger_enabled = true
+            end
+            local probe = buildCard(tid)
+            if tid == "general" then
+                plugin.quick_trigger_enabled = orig_qt
+            end
+            if probe then
+                local ph = probe:getSize().h
+                if ph > max_tab_h then max_tab_h = ph end
+                if probe.free then probe:free() end
+            end
+        end
+        local base_probe = buildCard("export")
+        local base_total = base_probe and base_probe:getSize().h or 0
+        local base_std = math.min(math.floor(sh * 0.54), sc(430))
+        if base_probe and base_probe.free then base_probe:free() end
+        if max_tab_h > base_total then
+            fixed_body_h = base_std + (max_tab_h - base_total)
+        else
+            fixed_body_h = base_std
+        end
+    end
+
     local card = buildCard()
     dialog = InputContainer:new{
         modal = true,
@@ -897,14 +1010,17 @@ function SettingsUI.show(plugin, tr, initial_tab)
         TapClose = { GestureRange:new{ ges = "tap", range = function() return dialog.dimen end } },
     }
     function dialog:rebuildInPlace()
+        local old_dimen = self._card and self._card.dimen and self._card.dimen:copy()
         local new_card = buildCard()
         self._card = new_card
         self[1] = CenterContainer:new{
             dimen = Geom:new{ w = sw, h = sh },
             [1] = new_card,
         }
-        -- Zero-flash tab switch (Ink-Away style): window footprint is fixed so plain "ui" is crisp!
-        UIManager:setDirty(self, function() return "ui", self._card.dimen or self.dimen end)
+        -- Zero-flash tab switch (Ink-Away style): union old+new dimen so zero ghosting can remain
+        local new_dimen = self._card.dimen or self.dimen
+        local dirty_region = (old_dimen and new_dimen) and old_dimen:combine(new_dimen) or new_dimen
+        UIManager:setDirty("all", function() return "ui", dirty_region end)
     end
     function dialog:onShow()
         UIManager:setDirty(self, function() return "flashui", self._card.dimen or self.dimen end)

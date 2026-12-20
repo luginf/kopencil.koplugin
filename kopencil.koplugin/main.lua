@@ -31,6 +31,7 @@ local Storage = require("lib/storage")
 local ToolbarUI = require("lib/toolbar_ui")
 local SettingsUI = require("lib/settings_ui")
 local PDFExport = require("lib/pdf_export")
+local Updater = require("lib/updater")
 local Screen = Device.screen
 local Size = require("ui/size")
 local InfoMessage = require("ui/widget/infomessage")
@@ -551,10 +552,8 @@ function Pencil:handleStylusSlot(input, slot)
             tostring(self.eraser_button_active)))
     end
 
-    -- Don't capture pen input when a menu or overlay is on top of the reader
-    if self:isOverlayActive() then return false end
-
-    -- If hold-to-open toolbar just fired, ignore remaining stylus stream until pen lifts
+    -- If hold-to-open toolbar or quick-access mini icon just fired, consume remaining
+    -- stylus stream until pen lifts BEFORE isOverlayActive() can let it leak to PopupPanel!
     if self._hold_triggered then
         if not slot.id or slot.id < 0 then
             self._hold_triggered = false
@@ -563,11 +562,15 @@ function Pencil:handleStylusSlot(input, slot)
         return true
     end
 
+    -- Don't capture pen input when a menu or overlay is on top of the reader
+    if self:isOverlayActive() then return false end
+
     -- Check quick-access corner pen icon on initial stylus touch
     if slot.id and slot.id >= 0 and not self.pen_down and self.quick_trigger_enabled and not self._toolbar_widget then
         local qx, qy = self:transformCoordinates(slot.x or 0, slot.y or 0)
         if self:isPointInQuickTrigger(qx, qy) then
             self._hold_triggered = true
+            self._quick_trigger_open_time = time.now()
             self:showToolbarPanel()
             return true
         end
@@ -1454,7 +1457,29 @@ function Pencil:finishTextHighlight()
 
     if has_selection then
         if default_action == "ask" then
-            if rh and rh.onShowHighlightMenu then pcall(rh.onShowHighlightMenu, rh) end
+            if rh and rh.onShowHighlightMenu then
+                pcall(rh.onShowHighlightMenu, rh)
+                -- Guarantee the gray temporary selection is ALWAYS cleared & repainted when
+                -- the highlight menu closes (whether cancelled by tapping outside or via an action)!
+                local dlg = rh.highlight_dialog
+                if dlg and not dlg._kopencil_clear_wrapped then
+                    dlg._kopencil_clear_wrapped = true
+                    local orig_close = dlg.onCloseWidget
+                    local plugin_ref = self
+                    dlg.onCloseWidget = function(d_self, ...)
+                        local r = orig_close and orig_close(d_self, ...)
+                        plugin_ref:_clearTempSelection()
+                        if plugin_ref.ui and plugin_ref.ui.view then
+                            UIManager:setDirty(plugin_ref.ui.view, "ui")
+                        end
+                        return r
+                    end
+                elseif not dlg then
+                    self:_clearTempSelection()
+                end
+            else
+                self:_clearTempSelection()
+            end
         elseif default_action == "highlight" then
             local ok, err = pcall(rh.saveHighlight, rh, false) -- keep pen precision
             if not ok then logger.warn("Pencil: saveHighlight failed:", tostring(err)) end
@@ -1634,6 +1659,7 @@ function Pencil:loadSettings()
     self.toolbar_show_undo = (settings.toolbar_show_undo ~= false)
     self.toolbar_position = settings.toolbar_position or "popup"
     self.modern_ui_enabled = (settings.modern_ui_enabled ~= false)
+    self.auto_update_check = (settings.auto_update_check ~= false)
     self.quick_trigger_enabled = (settings.quick_trigger_enabled == true)
     self.quick_trigger_corner = settings.quick_trigger_corner or "bottom_right"
     self.highlight_after_action = (settings.highlight_after_action == "menu") and "menu" or "direct"
@@ -1720,6 +1746,7 @@ function Pencil:saveSettings()
         toolbar_show_undo = self.toolbar_show_undo,
         toolbar_position = self.toolbar_position,
         modern_ui_enabled = self.modern_ui_enabled,
+        auto_update_check = self.auto_update_check,
         quick_trigger_enabled = self.quick_trigger_enabled,
         quick_trigger_corner = self.quick_trigger_corner,
         highlight_after_action = self.highlight_after_action,
@@ -1780,6 +1807,14 @@ end
 -- Show the modern toolbar (floating popup or docked right/left/top strip)
 function Pencil:showToolbarPanel()
     return ToolbarUI.show(self, PLUGIN_DIR, _)
+end
+
+function Pencil:getVersion()
+    return Updater.getCurrentVersion(PLUGIN_DIR)
+end
+
+function Pencil:checkForUpdates(silent)
+    return Updater.check(self, PLUGIN_DIR, _, silent)
 end
 
 -- Show the tabbed advanced settings dialog
@@ -2711,6 +2746,9 @@ function Pencil:showColorPicker(x, y)
 end
 
 function Pencil:onDrawTouch(ges)
+    if self._hold_triggered or (self._quick_trigger_open_time and time.to_ms(time.now() - self._quick_trigger_open_time) < 400) then
+        return true
+    end
     local gx = ges and ges.pos and ges.pos.x or nil
     local gy = ges and ges.pos and ges.pos.y or nil
     if self.quick_trigger_enabled and not self._toolbar_widget and gx and gy and self:isPointInQuickTrigger(gx, gy) then
@@ -2842,10 +2880,14 @@ end
 
 -- Called on tap - create a dot or erase at point
 function Pencil:onDrawTap(ges)
+    if self._hold_triggered or (self._quick_trigger_open_time and time.to_ms(time.now() - self._quick_trigger_open_time) < 400) then
+        return true
+    end
     local gx = ges and ges.pos and ges.pos.x or nil
     local gy = ges and ges.pos and ges.pos.y or nil
     -- Quick-access corner pen icon works anytime (even if toolbar is closed)
     if self.quick_trigger_enabled and not self._toolbar_widget and gx and gy and self:isPointInQuickTrigger(gx, gy) then
+        self._quick_trigger_open_time = time.now()
         self:showToolbarPanel()
         return true
     end
@@ -4721,6 +4763,10 @@ function Pencil:onCloseDocument()
     self:cancelPendingRefresh()
     -- Drop any scheduled debounced save - we save unconditionally below.
     self:cancelPendingSave()
+    if self._auto_update_timer then
+        UIManager:unschedule(self._auto_update_timer)
+        self._auto_update_timer = nil
+    end
     self.dirty_groups = nil
 
     -- Save any in-progress stroke (with anchor capture!)
@@ -4792,6 +4838,18 @@ function Pencil:onReaderReady()
     -- an image (e.g. created in an older version, or capture was lost mid-
     -- session) gets re-captured now that ReaderView can paint the page.
     self:backfillMissingImages()
+
+    -- Optional silent automatic update check (runs once per 24h when Wi-Fi is online)
+    if self.auto_update_check and not self._auto_update_scheduled then
+        self._auto_update_scheduled = true
+        local plugin_ref = self
+        self._auto_update_timer = UIManager:scheduleIn(6, function()
+            plugin_ref._auto_update_timer = nil
+            if plugin_ref.auto_update_check then
+                pcall(plugin_ref.checkForUpdates, plugin_ref, true)
+            end
+        end)
+    end
 end
 
 -- Handle read settings (document opened) - backup in case onReaderReady not called

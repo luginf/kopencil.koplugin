@@ -388,3 +388,54 @@ msgstr "Красная заметка"
 
 msgid "Yellow Highlighter"
 msgstr "Жёлтый маркер"
+
+msgid "About"
+msgstr "О плагине"
+
+msgid "Author"
+msgstr "Автор"
+
+msgid "Smart EPUB & PDF stylus annotation plugin for KOReader."
+msgstr "Умный плагин заметок стилусом для EPUB и PDF в KOReader."
+
+msgid "Automatic update check"
+msgstr "Автопроверка обновлений"
+
+msgid "Check GitHub once a day when Wi-Fi is connected."
+msgstr "Проверяет GitHub раз в день при подключённом Wi-Fi."
+
+msgid "Check for Updates"
+msgstr "Проверить обновления"
+
+msgid "A new version of KOPencil is available!"
+msgstr "Доступна новая версия KOPencil!"
+
+msgid "Version"
+msgstr "Версия"
+
+msgid "Update Now"
+msgstr "Обновить сейчас"
+
+msgid "Later"
+msgstr "Позже"
+
+msgid "Downloading and installing KOPencil update..."
+msgstr "Загрузка и установка обновления KOPencil..."
+
+msgid "KOPencil updated successfully!\nRestart KOReader now to apply the new version?"
+msgstr "KOPencil успешно обновлён!\nПерезапустить KOReader сейчас для применения новой версии?"
+
+msgid "Restart"
+msgstr "Перезапустить"
+
+msgid "Update failed:"
+msgstr "Ошибка обновления:"
+
+msgid "Checking for KOPencil updates..."
+msgstr "Проверка обновлений KOPencil..."
+
+msgid "Could not check for updates:"
+msgstr "Не удалось проверить обновления:"
+
+msgid "KOPencil is up to date!"
+msgstr "У вас последняя версия KOPencil!"

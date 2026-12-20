@@ -1026,7 +1026,7 @@ function PopupPanel:buildModernFrame()
 
     local rail_sz = rail_col:getSize()
     local right_sz = right_inner:getSize()
-    local body_h = math.max(rail_sz.h + s(20), right_sz.h + s(24))
+    local body_h = math.max(self._fixed_body_h or 0, rail_sz.h + s(20), right_sz.h + s(24))
 
     local rail_box = FrameContainer:new{
         width = rail_w,
@@ -1545,6 +1545,7 @@ function PopupPanel:buildClassicFrame()
         end
     end
 
+    local inner_h = math.max(self._fixed_inner_h or 0, inner:getSize().h)
     return FrameContainer:new{
         bordersize = 1,
         color = SOFT_BORDER,
@@ -1553,12 +1554,59 @@ function PopupPanel:buildClassicFrame()
         padding = pad,
         padding_top = s(12),
         padding_bottom = s(18),
-        [1] = inner,
+        [1] = TopContainer:new{
+            dimen = Geom:new{ w = inner_w, h = inner_h },
+            [1] = inner,
+        },
     }
+end
+
+function PopupPanel:measureStandardHeight()
+    local plugin = self.pencil
+    if not plugin then return end
+    local orig_tool = plugin.current_tool
+    local orig_view = self.active_view
+    local is_modern = (plugin.modern_ui_enabled ~= false)
+    local max_h = 0
+    local probes = {
+        { view = "tools", tool = TOOL_PEN },
+        { view = "tools", tool = TOOL_HIGHLIGHTER },
+        { view = "tools", tool = TOOL_ACCENT },
+        { view = "tools", tool = TOOL_ERASER },
+        { view = "pencase", tool = orig_tool },
+    }
+    self._fixed_body_h = 0
+    self._fixed_inner_h = 0
+    for _, pr in ipairs(probes) do
+        self.active_view = pr.view
+        plugin.current_tool = pr.tool
+        local fr = self:buildFrame()
+        if fr then
+            local sz = fr:getSize()
+            if sz and sz.h > max_h then max_h = sz.h end
+            if fr.free then fr:free() end
+        end
+    end
+    plugin.current_tool = orig_tool
+    self.active_view = orig_view
+    if max_h > 0 then
+        local sc = function(v) return Screen:scaleBySize(v) end
+        local toolbar_scale = G_reader_settings:readSetting("kopencil_toolbar_scale") or 0.55
+        local s = function(v) return math.max(1, math.floor(sc(v * toolbar_scale) + 0.5)) end
+        if is_modern then
+            -- FrameContainer has 2px border + s(4)*2 padding around body_h
+            self._fixed_body_h = math.max(1, max_h - 2 - s(4) * 2)
+        else
+            -- Classic FrameContainer has 2px border + s(12) top + s(18) bottom padding around inner_h
+            self._fixed_inner_h = math.max(1, max_h - 2 - s(12) - s(18))
+        end
+    end
 end
 
 function PopupPanel:init()
     local sw, sh = Screen:getWidth(), Screen:getHeight()
+    self._open_time = time.now()
+    self:measureStandardHeight()
     self.frame = self:buildFrame()
     self.movable = MovableContainer:new{ self.frame }
     self[1] = self.movable

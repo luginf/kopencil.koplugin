@@ -388,3 +388,54 @@ msgstr "ملاحظة حمراء"
 
 msgid "Yellow Highlighter"
 msgstr "تمييز أصفر"
+
+msgid "About"
+msgstr "حول"
+
+msgid "Author"
+msgstr "المطور"
+
+msgid "Smart EPUB & PDF stylus annotation plugin for KOReader."
+msgstr "إضافة ذكية لتدوين الملاحظات بالقلم لملفات EPUB وPDF في KOReader."
+
+msgid "Automatic update check"
+msgstr "التحقق التلقائي من التحديثات"
+
+msgid "Check GitHub once a day when Wi-Fi is connected."
+msgstr "يتحقق من GitHub مرة يومياً عند اتصال Wi-Fi."
+
+msgid "Check for Updates"
+msgstr "التحقق من التحديثات"
+
+msgid "A new version of KOPencil is available!"
+msgstr "يتوفر إصدار جديد من KOPencil!"
+
+msgid "Version"
+msgstr "الإصدار"
+
+msgid "Update Now"
+msgstr "تحديث الآن"
+
+msgid "Later"
+msgstr "لاحقاً"
+
+msgid "Downloading and installing KOPencil update..."
+msgstr "جاري تنزيل وتثبيت تحديث KOPencil..."
+
+msgid "KOPencil updated successfully!\nRestart KOReader now to apply the new version?"
+msgstr "تم تحديث KOPencil بنجاح!\nهل تريد إعادة تشغيل KOReader الآن لتطبيق الإصدار الجديد؟"
+
+msgid "Restart"
+msgstr "إعادة التشغيل"
+
+msgid "Update failed:"
+msgstr "فشل التحديث:"
+
+msgid "Checking for KOPencil updates..."
+msgstr "جاري التحقق من تحديثات KOPencil..."
+
+msgid "Could not check for updates:"
+msgstr "تعذر التحقق من التحديثات:"
+
+msgid "KOPencil is up to date!"
+msgstr "KOPencil محدّث لآخر إصدار!"

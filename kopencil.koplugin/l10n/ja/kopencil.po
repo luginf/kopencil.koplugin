@@ -388,3 +388,54 @@ msgstr "赤・メモ"
 
 msgid "Yellow Highlighter"
 msgstr "黄・蛍光ペン"
+
+msgid "About"
+msgstr "情報"
+
+msgid "Author"
+msgstr "作者"
+
+msgid "Smart EPUB & PDF stylus annotation plugin for KOReader."
+msgstr "KOReader向けスマートEPUB・PDFスタイラス注釈プラグイン。"
+
+msgid "Automatic update check"
+msgstr "自動アップデート確認"
+
+msgid "Check GitHub once a day when Wi-Fi is connected."
+msgstr "Wi-Fi接続時に1日1回GitHubを確認します。"
+
+msgid "Check for Updates"
+msgstr "アップデートを確認"
+
+msgid "A new version of KOPencil is available!"
+msgstr "KOPencilの新しいバージョンがあります！"
+
+msgid "Version"
+msgstr "バージョン"
+
+msgid "Update Now"
+msgstr "今すぐ更新"
+
+msgid "Later"
+msgstr "後で"
+
+msgid "Downloading and installing KOPencil update..."
+msgstr "KOPencilのアップデートをダウンロードしてインストール中..."
+
+msgid "KOPencil updated successfully!\nRestart KOReader now to apply the new version?"
+msgstr "KOPencilの更新が完了しました！\n新しいバージョンを適用するため今すぐKOReaderを再起動しますか？"
+
+msgid "Restart"
+msgstr "再起動"
+
+msgid "Update failed:"
+msgstr "アップデート失敗:"
+
+msgid "Checking for KOPencil updates..."
+msgstr "KOPencilのアップデートを確認中..."
+
+msgid "Could not check for updates:"
+msgstr "アップデートを確認できませんでした:"
+
+msgid "KOPencil is up to date!"
+msgstr "KOPencilは最新です！"
