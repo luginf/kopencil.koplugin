@@ -49,6 +49,20 @@ function Geometry.isPointNearStroke(px, py, stroke, threshold)
         return dx * dx + dy * dy <= threshold_sq
     end
 
+    -- Fast O(1) cached bounding-box rejection so crowded pages erase with zero lag!
+    local bb = stroke._cached_bbox
+    if not bb or stroke._cached_bbox_n ~= #pts then
+        bb = Geometry.computeStrokeBbox(stroke)
+        stroke._cached_bbox = bb
+        stroke._cached_bbox_n = #pts
+    end
+    if bb then
+        if px < bb.x0 - eff_thresh or px > bb.x1 + eff_thresh
+                or py < bb.y0 - eff_thresh or py > bb.y1 + eff_thresh then
+            return false
+        end
+    end
+
     for i = 2, #pts do
         local p1 = pts[i - 1]
         local p2 = pts[i]

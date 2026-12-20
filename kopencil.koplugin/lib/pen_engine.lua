@@ -88,12 +88,20 @@ function PenEngine.colorToRGB(color)
     return 0, 0, 0
 end
 
+local function _checkChromaticInner(color)
+    local c32 = color:getColorRGB32()
+    return (c32.r ~= c32.g) or (c32.g ~= c32.b)
+end
+
+-- Zero-allocation chromatic check (avoids per-segment closure + pcall GC churn)
+function PenEngine.isChromatic(color)
+    if not color then return false end
+    local ok, res = pcall(_checkChromaticInner, color)
+    return ok and res or false
+end
+
 local function isChromaticColor(color)
-    local ok, res = pcall(function()
-        local c32 = color:getColorRGB32()
-        return (c32.r ~= c32.g) or (c32.g ~= c32.b)
-    end)
-    return ok and res
+    return PenEngine.isChromatic(color)
 end
 
 local function paintSpan(bb, x, y, w, h, color, chromatic)
@@ -170,9 +178,12 @@ end
 
 --- Draw a single segment between (x1, y1) and (x2, y2) in the chosen pen style.
 -- Used for BOTH live drawing and full stroke rendering so they match seamlessly!
-function PenEngine.drawSegment(bb, x1, y1, x2, y2, width, color, style, taper_mult)
+-- Optional `chromatic` boolean skips per-segment color probing in hot drawing loops.
+function PenEngine.drawSegment(bb, x1, y1, x2, y2, width, color, style, taper_mult, chromatic)
     local st = style or PenEngine.STYLE_FINELINER
-    local chromatic = isChromaticColor(color)
+    if chromatic == nil then
+        chromatic = isChromaticColor(color)
+    end
     local dx = x2 - x1
     local dy = y2 - y1
     local dist = sqrt(dx * dx + dy * dy)
@@ -221,9 +232,10 @@ end
 function PenEngine.renderPoints(bb, pts, width, color, style)
     if not (bb and pts and #pts >= 1) then return end
     local st = style or PenEngine.STYLE_FINELINER
+    local chromatic = isChromaticColor(color)
     local n = #pts
     if n == 1 then
-        PenEngine.drawSegment(bb, pts[1].x, pts[1].y, pts[1].x, pts[1].y, width, color, st, 1.0)
+        PenEngine.drawSegment(bb, pts[1].x, pts[1].y, pts[1].x, pts[1].y, width, color, st, 1.0, chromatic)
         return
     end
     local use_taper = (st == PenEngine.STYLE_BALLPOINT or st == PenEngine.STYLE_FOUNTAIN)
@@ -237,7 +249,7 @@ function PenEngine.renderPoints(bb, pts, width, color, style)
                 mult = 0.45 + 0.55 * ((n - i + 1) / (taper_len + 1))
             end
         end
-        PenEngine.drawSegment(bb, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, width, color, st, mult)
+        PenEngine.drawSegment(bb, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, width, color, st, mult, chromatic)
     end
 end
 

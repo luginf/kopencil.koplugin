@@ -55,6 +55,9 @@ end
 function EraserRing.new()
     return {
         saved_bb = nil,
+        saved_bb_w = 0,
+        saved_bb_h = 0,
+        saved_bb_type = nil,
         saved_x = 0,
         saved_y = 0,
         saved_w = 0,
@@ -71,8 +74,6 @@ function EraserRing.hide(state, refresh)
     local rx, ry, rw, rh = state.saved_x, state.saved_y, state.saved_w, state.saved_h
     if state.saved_bb and Screen.bb then
         Screen.bb:blitFrom(state.saved_bb, rx, ry, 0, 0, rw, rh)
-        state.saved_bb:free()
-        state.saved_bb = nil
     end
     state.visible = false
     if refresh and rw > 0 and rh > 0 then
@@ -95,8 +96,6 @@ function EraserRing.moveTo(state, cx, cy, radius, force)
     local old_box = nil
     if state.visible and state.saved_bb then
         Screen.bb:blitFrom(state.saved_bb, state.saved_x, state.saved_y, 0, 0, state.saved_w, state.saved_h)
-        state.saved_bb:free()
-        state.saved_bb = nil
         old_box = { x = state.saved_x, y = state.saved_y, w = state.saved_w, h = state.saved_h }
         state.visible = false
     end
@@ -110,10 +109,25 @@ function EraserRing.moveTo(state, cx, cy, radius, force)
     local h = y1 - y0
     if w <= 0 or h <= 0 then return end
 
-    local ok, snap = pcall(Blitbuffer.new, w, h, Screen.bb:getType())
-    if ok and snap then
-        snap:blitFrom(Screen.bb, 0, 0, x0, y0, w, h)
-        state.saved_bb = snap
+    -- Reuse existing Blitbuffer whenever it is large enough & matches type (zero alloc/free churn while erasing!)
+    local bb_type = Screen.bb:getType()
+    if not state.saved_bb or state.saved_bb_w < w or state.saved_bb_h < h or state.saved_bb_type ~= bb_type then
+        if state.saved_bb then
+            state.saved_bb:free()
+            state.saved_bb = nil
+        end
+        local alloc_w = max(w, r * 2 + pad * 2 + 2)
+        local alloc_h = max(h, r * 2 + pad * 2 + 2)
+        local ok, snap = pcall(Blitbuffer.new, alloc_w, alloc_h, bb_type)
+        if ok and snap then
+            state.saved_bb = snap
+            state.saved_bb_w = alloc_w
+            state.saved_bb_h = alloc_h
+            state.saved_bb_type = bb_type
+        end
+    end
+    if state.saved_bb then
+        state.saved_bb:blitFrom(Screen.bb, 0, 0, x0, y0, w, h)
         state.saved_x = x0
         state.saved_y = y0
         state.saved_w = w
@@ -137,10 +151,18 @@ end
 
 function EraserRing.discard(state)
     if not state then return end
+    state.visible = false
+    state.last_update = nil
+end
+
+function EraserRing.free(state)
+    if not state then return end
     if state.saved_bb then
         state.saved_bb:free()
         state.saved_bb = nil
     end
+    state.saved_bb_w = 0
+    state.saved_bb_h = 0
     state.visible = false
     state.last_update = nil
 end

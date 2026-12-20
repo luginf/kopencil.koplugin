@@ -765,6 +765,9 @@ function SettingsUI.show(plugin, tr, initial_tab)
                     checked = plugin.swap_eraser_and_highlighter,
                     callback = function(v)
                         plugin.swap_eraser_and_highlighter = v
+                        if plugin.resetHardwareToolStates then
+                            plugin:resetHardwareToolStates()
+                        end
                         plugin:saveSettings()
                     end,
                 },

@@ -49,18 +49,20 @@ local function div255(v)
     return floor((floor(v / 256) + v) / 256)
 end
 
+local function _extractRGB(color)
+    local c32 = color:getColorRGB32()
+    return c32.r, c32.g, c32.b
+end
+
 --- Convert any pen color into a clean, translucent Ink-Away style highlighter multiply tint.
--- Default alpha = 120 (~47% strength): vivid on color e-ink, crisp light-gray on B&W e-ink,
+-- Default alpha = 145: vivid on color e-ink, crisp light-gray on B&W e-ink,
 -- never muddies or hides text!
 function Wash.toHighlighterTint(color, alpha)
     local a = alpha or 145
     if not color then
         return Blitbuffer.ColorRGB32(255, 245, 165, 0xFF)
     end
-    local ok, r, g, b = pcall(function()
-        local c32 = color:getColorRGB32()
-        return c32.r, c32.g, c32.b
-    end)
+    local ok, r, g, b = pcall(_extractRGB, color)
     if ok and r and g and b then
         local tr = 255 - div255((255 - r) * a)
         local tg = 255 - div255((255 - g) * a)
@@ -77,10 +79,7 @@ function Wash.resolveColor(color, color_name, night_mode)
     if color_name == "Black" or color_name == "Gray" then
         return color
     end
-    local ok, r, g, b = pcall(function()
-        local c32 = color:getColorRGB32()
-        return c32.r, c32.g, c32.b
-    end)
+    local ok, r, g, b = pcall(_extractRGB, color)
     if ok and r and g and b then
         local hi = max(r, g, b)
         local lo = min(r, g, b)
@@ -199,6 +198,9 @@ local function stampDisc(mask, mw, mh, cx, cy, r, spans)
     end
 end
 
+local _render_mask_buf = nil
+local _render_mask_cap = 0
+
 function Wash.renderHighlighterStroke(bb, points, width, color)
     if not (bb and points and #points >= 1) then return end
     local tint = Wash.toHighlighterTint(color)
@@ -240,7 +242,14 @@ function Wash.renderHighlighterStroke(bb, points, width, color)
         return
     end
 
-    local mask = ffi.new("uint8_t[?]", mw * mh)
+    local needed = mw * mh
+    if not _render_mask_buf or _render_mask_cap < needed then
+        _render_mask_buf = ffi.new("uint8_t[?]", needed)
+        _render_mask_cap = needed
+    else
+        ffi.fill(_render_mask_buf, needed, 0)
+    end
+    local mask = _render_mask_buf
     local spans = getDiscSpans(r)
     local step_size = max(1, floor(r * 0.45))
 
