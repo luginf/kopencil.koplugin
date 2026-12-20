@@ -22,7 +22,6 @@
 > | **Current Version** | `v1.00` |
 > | **Author** | [`yanllsama`](https://github.com/yanllsama) |
 > | **Compatibility** | KOReader (`2026.07+` native stylus hook · automatic bridge on older versions) |
-> | **System File Changes** | None required (no `input.lua` modification) |
 > | **Languages** | 10 languages (`en`, `tr`, `de`, `fr`, `es`, `it`, `pt`, `ru`, `ar`, `ja`) |
 
 **KOPencil** is a fast, minimal stylus annotation, drawing, and highlighting plugin for **KOReader** on e-readers (Kobo, Kindle, Android, and more).
@@ -102,7 +101,6 @@ Unzip the download, copy the `kopencil.koplugin` folder into KOReader's `plugins
 
 ## Notes
 
-- **No system file changes required:** Uses KOReader `2026.07+`'s native `registerStylusCallback` hook. On older KOReader versions, a safe runtime bridge activates automatically — `frontend/device/input.lua` is never modified.
 - **Other pen plugins:** Use one pen plugin at a time, as stylus plugins share KOReader's pen input hook.
 - **Zero data loss:** Drawings and settings from older `pencil.koplugin` versions are automatically read and preserved.
 - **Menu options:** The top menu includes `Enabled`, `Clear Current Page`, `Clear All Pages`, `Export`, `Preview Cache`, `Open Toolbar`, and `Advanced Settings`.
