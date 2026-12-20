@@ -54,7 +54,7 @@ Unzip the download, copy the `kopencil.koplugin` folder into KOReader's `plugins
    - Pick a **Pen Type (`✎▾`)**: `Fineliner`, `Ballpoint`, `Fountain`, `Calligraphy`, or `Graphite`.
    - Adjust stroke thickness smoothly with the **Pen Size** slider.
 4. **Colors & Pen Case:**
-   - Choose from 10 locked preset color swatches; the active color is highlighted with a bold black border, white inner ring, and high-contrast **`✓`**.
+   - Choose from 10 locked preset color swatches; the active color is highlighted with a bold black border, white inner ring, and high-contrast
    - Tap **Color Spectrum ›** (or long-press a color swatch on the edge strip) to pick any custom color. Saved custom colors appear in their own **My Custom Colors** row (up to 5 colors; long-press to remove).
    - Save favorite tool + color + size presets to the **`★` Pen Case** for instant one-tap switching.
 5. **Shape Recognition & Native Text Highlighting:**
