@@ -19,7 +19,7 @@
 > **Latest Release Info**
 > | Info | Value |
 > | :--- | :--- |
-> | **Current Version** | `v1.00` |
+> | **Current Version** | `v1.01` |
 > | **Author** | [`yanllsama`](https://github.com/yanllsama) |
 > | **Compatibility** | KOReader (`2026.07+` native stylus hook · automatic bridge on older versions) |
 > | **Languages** | 10 languages (`en`, `tr`, `de`, `fr`, `es`, `it`, `pt`, `ru`, `ar`, `ja`) |
