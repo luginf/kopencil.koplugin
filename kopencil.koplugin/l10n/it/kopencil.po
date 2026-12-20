@@ -1,0 +1,378 @@
+# KOPencil (kopencil.koplugin) — Italian translation
+# Author: yanllsama
+msgid ""
+msgstr ""
+"Project-Id-Version: KOPencil 2.81\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "KOPencil"
+msgstr "KOPencil"
+
+msgid "KOPencil Settings"
+msgstr "Impostazioni KOPencil"
+
+msgid "KOReader KOPencil Menu"
+msgstr "Menu KOPencil KOReader"
+
+msgid "Enabled"
+msgstr "Attivato"
+
+msgid "Enable or disable KOPencil drawing on pages."
+msgstr "Attiva o disattiva il disegno KOPencil sulle pagine."
+
+msgid "Open Toolbar"
+msgstr "Apri barra strumenti"
+
+msgid "Show Toolbar"
+msgstr "Mostra barra strumenti"
+
+msgid "Advanced Settings"
+msgstr "Impostazioni avanzate"
+
+msgid "General"
+msgstr "Generale"
+
+msgid "Drawing"
+msgstr "Disegno"
+
+msgid "Highlight"
+msgstr "Evidenzia"
+
+msgid "Export"
+msgstr "Esporta"
+
+msgid "Tools"
+msgstr "Strumenti"
+
+msgid "My Pens"
+msgstr "Le mie penne"
+
+msgid "Pencil"
+msgstr "Penna"
+
+msgid "Marker"
+msgstr "Evidenziatore"
+
+msgid "Eraser"
+msgstr "Gomma"
+
+msgid "PEN TYPE"
+msgstr "TIPO DI PENNA"
+
+msgid "PEN SIZE"
+msgstr "DIMENSIONE PENNA"
+
+msgid "ERASER SIZE"
+msgstr "DIMENSIONE GOMMA"
+
+msgid "PEN COLOR"
+msgstr "COLORE PENNA"
+
+msgid "MY SAVED COLORS"
+msgstr "I MIEI COLORI"
+
+msgid "Hold to delete"
+msgstr "Tieni premuto per eliminare"
+
+msgid "Fineliner"
+msgstr "Tratto fine"
+
+msgid "Ballpoint"
+msgstr "Biros"
+
+msgid "Fountain"
+msgstr "Stilografica"
+
+msgid "Calligraphy"
+msgstr "Calligrafia"
+
+msgid "Graphite"
+msgstr "Matita"
+
+msgid "Spectrum"
+msgstr "Spettro"
+
+msgid "Color Spectrum"
+msgstr "Spettro colori"
+
+msgid "Brightness"
+msgstr "Luminosità"
+
+msgid "Save Color"
+msgstr "Salva colore"
+
+msgid "Apply"
+msgstr "Applica"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "Yes"
+msgstr "Sì"
+
+msgid "No"
+msgstr "No"
+
+msgid "Add Pen"
+msgstr "Aggiungi penna"
+
+msgid "Add Custom Pen"
+msgstr "Nuova penna"
+
+msgid "Edit Pen"
+msgstr "Modifica penna"
+
+msgid "Save Pen"
+msgstr "Salva penna"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Pen Name"
+msgstr "Nome penna"
+
+msgid "My Pen"
+msgstr "La mia penna"
+
+msgid "Tap a pen to use · Hold to edit or delete"
+msgstr "Tocca per usare · Tieni premuto per modificare"
+
+msgid "Toolbar Position"
+msgstr "Posizione barra"
+
+msgid "Toolbar Size"
+msgstr "Dimensione barra"
+
+msgid "Custom Toolbar Size (%)"
+msgstr "Dimensione personalizzata (%)"
+
+msgid "Custom..."
+msgstr "Personalizzato..."
+
+msgid "Popup"
+msgstr "Finestra mobile"
+
+msgid "Right"
+msgstr "Barra destra"
+
+msgid "Left"
+msgstr "Barra sinistra"
+
+msgid "Top"
+msgstr "Barra in alto"
+
+msgid "Very Large"
+msgstr "Molto grande"
+
+msgid "Large"
+msgstr "Grande"
+
+msgid "Medium (Default)"
+msgstr "Medio (Predefinito)"
+
+msgid "Small"
+msgstr "Piccolo"
+
+msgid "Very Small"
+msgstr "Molto piccolo"
+
+msgid "Quick access pen icon"
+msgstr "Icona accesso rapido"
+
+msgid "Show a small pen icon at the screen edge to open the panel."
+msgstr "Mostra una piccola icona all'angolo per aprire il pannello."
+
+msgid "Icon Corner"
+msgstr "Angolo icona"
+
+msgid "Bottom Right"
+msgstr "In basso a destra"
+
+msgid "Bottom Left"
+msgstr "In basso a sinistra"
+
+msgid "Top Right"
+msgstr "In alto a destra"
+
+msgid "Top Left"
+msgstr "In alto a sinistra"
+
+msgid "Show Undo on toolbar"
+msgstr "Mostra Annulla"
+
+msgid "Show a quick Undo button in the toolbar."
+msgstr "Mostra un pulsante rapido Annulla nella barra."
+
+msgid "Hold-to-open toolbar"
+msgstr "Tieni premuto per aprire"
+
+msgid "Hold pen still for 0.5s to open the toolbar."
+msgstr "Tieni ferma la penna per aprire la barra strumenti."
+
+msgid "Bookmark sync"
+msgstr "Sincronizza segnalibri"
+
+msgid "List annotated pages in KOReader Bookmarks."
+msgstr "Elenca le pagine annotate nei segnalibri di KOReader."
+
+msgid "Smart EPUB text tracking"
+msgstr "Tracciamento testo smart (EPUB e PDF)"
+
+msgid "Move and scale strokes & thickness with font size."
+msgstr "Sposta e ridimensiona i tratti con font, zoom, ritaglio e rotazione."
+
+msgid "Finger drawing"
+msgstr "Disegno con il dito"
+
+msgid "Allow drawing with your finger without a stylus."
+msgstr "Consente di disegnare con il dito senza stilo."
+
+msgid "Hold to straighten"
+msgstr "Tieni per raddrizzare"
+
+msgid "Pause at stroke end to snap lines, boxes & circles."
+msgstr "Fermati a fine tratto per linee, riquadri e cerchi precisi."
+
+msgid "Clean highlighter wash"
+msgstr "Evidenziatore pulito"
+
+msgid "Prevent marker strokes from darkening on overlap."
+msgstr "Evita che l'evidenziatore si scurisca sovrapponendosi."
+
+msgid "Night mode true colors"
+msgstr "Colori reali in modalità notte"
+
+msgid "Keep pen colors natural in night mode."
+msgstr "Mantiene i colori naturali in modalità notte."
+
+msgid "After Text Highlight"
+msgstr "Dopo evidenziazione"
+
+msgid "Direct Highlight"
+msgstr "Evidenzia subito"
+
+msgid "Show Options"
+msgstr "Mostra opzioni"
+
+msgid "Eraser ring cursor"
+msgstr "Anello gomma"
+
+msgid "Show a ring under the stylus tip while erasing."
+msgstr "Mostra un anello sotto la punta mentre cancelli."
+
+msgid "Swap Eraser and Highlighter"
+msgstr "Scambia gomma ed evidenziatore"
+
+msgid "Swap stylus eraser and highlighter button functions."
+msgstr "Scambia le funzioni dei pulsanti dello stilo."
+
+msgid "Text highlight (side button)"
+msgstr "Evidenzia testo (tasto laterale)"
+
+msgid "Hold stylus side button to highlight words."
+msgstr "Tieni premuto il tasto laterale per evidenziare parole."
+
+msgid "Clear this page's drawings"
+msgstr "Cancella disegni di questa pagina"
+
+msgid "Clear all pages' drawings"
+msgstr "Cancella tutti i disegni del libro"
+
+msgid "Preview cache: empty"
+msgstr "Cache anteprime: vuota"
+
+msgid "Preview cache: %1 KB"
+msgstr "Cache anteprime: %1 KB"
+
+msgid "Preview cache: %1 MB"
+msgstr "Cache anteprime: %1 MB"
+
+msgid "Cleared all annotation preview images for this book."
+msgstr "Cache delle anteprime svuotata per questo libro."
+
+msgid "Export your annotated pages with ink & highlights:"
+msgstr "Esporta le pagine annotate con inchiostro ed evidenziazioni:"
+
+msgid "Export current page (PDF)"
+msgstr "Esporta pagina corrente (PDF)"
+
+msgid "Export page range (PDF)..."
+msgstr "Intervallo pagine (PDF)..."
+
+msgid "Export whole book (PDF)"
+msgstr "Esporta intero libro (PDF)"
+
+msgid "Current page (PNG)"
+msgstr "Pagina corrente (PNG)"
+
+msgid "Annotated pages (PNG)"
+msgstr "Pagine annotate (PNG)"
+
+msgid "Export current page (PNG)"
+msgstr "Esporta pagina corrente (PNG)"
+
+msgid "Export all annotated pages (PNG)"
+msgstr "Tutte le pagine annotate (PNG)"
+
+msgid "Nothing to undo."
+msgstr "Nulla da annullare."
+
+msgid "No annotated pages to export."
+msgstr "Nessuna pagina annotata da esportare."
+
+msgid "Exported page to:\n%1"
+msgstr "Pagina esportata in:\n%1"
+
+msgid "Exported %1 page(s) to:\n%2"
+msgstr "%1 pagina/e esportata/e in:\n%2"
+
+msgid "Export failed: %1"
+msgstr "Esportazione fallita: %1"
+
+msgid "Export Page Range (PDF)"
+msgstr "Esporta intervallo pagine (PDF)"
+
+msgid "Export PDF"
+msgstr "Crea PDF"
+
+msgid "Invalid page range."
+msgstr "Intervallo pagine non valido."
+
+msgid "Pencil enabled"
+msgstr "KOPencil attivato"
+
+msgid "Pencil disabled"
+msgstr "KOPencil disattivato"
+
+msgid "Pencil: show toolbar"
+msgstr "KOPencil: mostra barra"
+
+msgid "Pencil: advanced settings"
+msgstr "KOPencil: impostazioni avanzate"
+
+msgid "Pencil: toggle on/off"
+msgstr "KOPencil: attiva/disattiva"
+
+msgid "Pencil: toggle pencil/eraser"
+msgstr "KOPencil: penna/gomma"
+
+msgid "Pencil: undo"
+msgstr "KOPencil: annulla"
+
+msgid "Modern design"
+msgstr "Design moderno"
+
+msgid "Use the side-tabbed floating panel layout."
+msgstr "Usa il pannello mobile con schede laterali."

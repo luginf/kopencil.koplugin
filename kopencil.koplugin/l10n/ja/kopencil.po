@@ -1,0 +1,378 @@
+# KOPencil (kopencil.koplugin) — Japanese translation
+# Author: yanllsama
+msgid ""
+msgstr ""
+"Project-Id-Version: KOPencil 2.81\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "KOPencil"
+msgstr "KOPencil"
+
+msgid "KOPencil Settings"
+msgstr "KOPencil 設定"
+
+msgid "KOReader KOPencil Menu"
+msgstr "KOReader KOPencil メニュー"
+
+msgid "Enabled"
+msgstr "有効"
+
+msgid "Enable or disable KOPencil drawing on pages."
+msgstr "ページでの KOPencil 描画を有効または無効にします。"
+
+msgid "Open Toolbar"
+msgstr "ツールバーを開く"
+
+msgid "Show Toolbar"
+msgstr "ツールバーを表示"
+
+msgid "Advanced Settings"
+msgstr "詳細設定"
+
+msgid "General"
+msgstr "一般"
+
+msgid "Drawing"
+msgstr "描画"
+
+msgid "Highlight"
+msgstr "ハイライト"
+
+msgid "Export"
+msgstr "エクスポート"
+
+msgid "Tools"
+msgstr "ツール"
+
+msgid "My Pens"
+msgstr "マイペン"
+
+msgid "Pencil"
+msgstr "ペン"
+
+msgid "Marker"
+msgstr "マーカー"
+
+msgid "Eraser"
+msgstr "消しゴム"
+
+msgid "PEN TYPE"
+msgstr "ペンの種類"
+
+msgid "PEN SIZE"
+msgstr "ペンの太さ"
+
+msgid "ERASER SIZE"
+msgstr "消しゴムのサイズ"
+
+msgid "PEN COLOR"
+msgstr "ペンの色"
+
+msgid "MY SAVED COLORS"
+msgstr "保存した色"
+
+msgid "Hold to delete"
+msgstr "長押しで削除"
+
+msgid "Fineliner"
+msgstr "細字ペン"
+
+msgid "Ballpoint"
+msgstr "ボールペン"
+
+msgid "Fountain"
+msgstr "万年筆"
+
+msgid "Calligraphy"
+msgstr "カリグラフィ"
+
+msgid "Graphite"
+msgstr "鉛筆"
+
+msgid "Spectrum"
+msgstr "スペクトル"
+
+msgid "Color Spectrum"
+msgstr "カラースペクトル"
+
+msgid "Brightness"
+msgstr "明るさ"
+
+msgid "Save Color"
+msgstr "色を保存"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Yes"
+msgstr "はい"
+
+msgid "No"
+msgstr "いいえ"
+
+msgid "Add Pen"
+msgstr "ペンを追加"
+
+msgid "Add Custom Pen"
+msgstr "カスタムペンを追加"
+
+msgid "Edit Pen"
+msgstr "ペンを編集"
+
+msgid "Save Pen"
+msgstr "ペンを保存"
+
+msgid "Name"
+msgstr "名前"
+
+msgid "Pen Name"
+msgstr "ペン名"
+
+msgid "My Pen"
+msgstr "マイペン"
+
+msgid "Tap a pen to use · Hold to edit or delete"
+msgstr "タップで使用 · 長押しで編集・削除"
+
+msgid "Toolbar Position"
+msgstr "ツールバーの位置"
+
+msgid "Toolbar Size"
+msgstr "ツールバーのサイズ"
+
+msgid "Custom Toolbar Size (%)"
+msgstr "カスタムサイズ (%)"
+
+msgid "Custom..."
+msgstr "カスタム..."
+
+msgid "Popup"
+msgstr "ポップアップ"
+
+msgid "Right"
+msgstr "右バー"
+
+msgid "Left"
+msgstr "左バー"
+
+msgid "Top"
+msgstr "上部バー"
+
+msgid "Very Large"
+msgstr "特大"
+
+msgid "Large"
+msgstr "大"
+
+msgid "Medium (Default)"
+msgstr "中 (既定)"
+
+msgid "Small"
+msgstr "小"
+
+msgid "Very Small"
+msgstr "極小"
+
+msgid "Quick access pen icon"
+msgstr "クイックアクセスアイコン"
+
+msgid "Show a small pen icon at the screen edge to open the panel."
+msgstr "画面の端にパネルを開く小さなペンアイコンを表示します。"
+
+msgid "Icon Corner"
+msgstr "アイコンの角"
+
+msgid "Bottom Right"
+msgstr "右下"
+
+msgid "Bottom Left"
+msgstr "左下"
+
+msgid "Top Right"
+msgstr "右上"
+
+msgid "Top Left"
+msgstr "左上"
+
+msgid "Show Undo on toolbar"
+msgstr "元に戻すボタンを表示"
+
+msgid "Show a quick Undo button in the toolbar."
+msgstr "ツールバーに元に戻すボタンを表示します。"
+
+msgid "Hold-to-open toolbar"
+msgstr "長押しでツールバーを開く"
+
+msgid "Hold pen still for 0.5s to open the toolbar."
+msgstr "ペンを動かさずに長押しするとツールバーを開きます。"
+
+msgid "Bookmark sync"
+msgstr "ブックマーク同期"
+
+msgid "List annotated pages in KOReader Bookmarks."
+msgstr "注釈付きページを KOReader のブックマークに表示します。"
+
+msgid "Smart EPUB text tracking"
+msgstr "スマートテキスト追従 (EPUB・PDF)"
+
+msgid "Move and scale strokes & thickness with font size."
+msgstr "フォントサイズ・拡大・トリミング・回転に合わせて描画を追従させます。"
+
+msgid "Finger drawing"
+msgstr "指での描画"
+
+msgid "Allow drawing with your finger without a stylus."
+msgstr "スタイラスなしで指による描画を許可します。"
+
+msgid "Hold to straighten"
+msgstr "長押しで図形補正"
+
+msgid "Pause at stroke end to snap lines, boxes & circles."
+msgstr "描画の終わりに少し止めると直線・四角・円に自動補正します。"
+
+msgid "Clean highlighter wash"
+msgstr "クリーンハイライター"
+
+msgid "Prevent marker strokes from darkening on overlap."
+msgstr "マーカーの重なりによる濃色化を防ぎます。"
+
+msgid "Night mode true colors"
+msgstr "夜間モードの色補正"
+
+msgid "Keep pen colors natural in night mode."
+msgstr "夜間モードでもペンの自然な色合いを保ちます。"
+
+msgid "After Text Highlight"
+msgstr "テキストハイライト後"
+
+msgid "Direct Highlight"
+msgstr "直接ハイライト"
+
+msgid "Show Options"
+msgstr "メニューを表示"
+
+msgid "Eraser ring cursor"
+msgstr "消しゴムリング"
+
+msgid "Show a ring under the stylus tip while erasing."
+msgstr "消去中にペン先の下にリングを表示します。"
+
+msgid "Swap Eraser and Highlighter"
+msgstr "消しゴムとハイライトを入替"
+
+msgid "Swap stylus eraser and highlighter button functions."
+msgstr "スタイラスの消しゴムとハイライトボタンを入れ替えます。"
+
+msgid "Text highlight (side button)"
+msgstr "テキストハイライト (サイドボタン)"
+
+msgid "Hold stylus side button to highlight words."
+msgstr "サイドボタンを押しながらドラッグして単語をハイライトします。"
+
+msgid "Clear this page's drawings"
+msgstr "このページの描画を消去"
+
+msgid "Clear all pages' drawings"
+msgstr "全ページの描画を消去"
+
+msgid "Preview cache: empty"
+msgstr "プレビューキャッシュ: なし"
+
+msgid "Preview cache: %1 KB"
+msgstr "プレビューキャッシュ: %1 KB"
+
+msgid "Preview cache: %1 MB"
+msgstr "プレビューキャッシュ: %1 MB"
+
+msgid "Cleared all annotation preview images for this book."
+msgstr "この本のプレビューキャッシュを消去しました。"
+
+msgid "Export your annotated pages with ink & highlights:"
+msgstr "描画やハイライト付きでページをエクスポート:"
+
+msgid "Export current page (PDF)"
+msgstr "現在のページを出力 (PDF)"
+
+msgid "Export page range (PDF)..."
+msgstr "ページ範囲を出力 (PDF)..."
+
+msgid "Export whole book (PDF)"
+msgstr "本全体を出力 (PDF)"
+
+msgid "Current page (PNG)"
+msgstr "現在のページ (PNG)"
+
+msgid "Annotated pages (PNG)"
+msgstr "注釈付きページ (PNG)"
+
+msgid "Export current page (PNG)"
+msgstr "現在のページを出力 (PNG)"
+
+msgid "Export all annotated pages (PNG)"
+msgstr "すべての注釈付きページを出力 (PNG)"
+
+msgid "Nothing to undo."
+msgstr "元に戻す操作はありません。"
+
+msgid "No annotated pages to export."
+msgstr "エクスポートする注釈付きページがありません。"
+
+msgid "Exported page to:\n%1"
+msgstr "ページを出力しました:\n%1"
+
+msgid "Exported %1 page(s) to:\n%2"
+msgstr "%1 ページを出力しました:\n%2"
+
+msgid "Export failed: %1"
+msgstr "エクスポート失敗: %1"
+
+msgid "Export Page Range (PDF)"
+msgstr "ページ範囲を出力 (PDF)"
+
+msgid "Export PDF"
+msgstr "PDFを作成"
+
+msgid "Invalid page range."
+msgstr "無効なページ範囲です。"
+
+msgid "Pencil enabled"
+msgstr "KOPencil を有効にしました"
+
+msgid "Pencil disabled"
+msgstr "KOPencil を無効にしました"
+
+msgid "Pencil: show toolbar"
+msgstr "KOPencil: ツールバーを表示"
+
+msgid "Pencil: advanced settings"
+msgstr "KOPencil: 詳細設定"
+
+msgid "Pencil: toggle on/off"
+msgstr "KOPencil: オン/オフ切替"
+
+msgid "Pencil: toggle pencil/eraser"
+msgstr "KOPencil: ペン/消しゴム切替"
+
+msgid "Pencil: undo"
+msgstr "KOPencil: 元に戻す"
+
+msgid "Modern design"
+msgstr "モダンデザイン"
+
+msgid "Use the side-tabbed floating panel layout."
+msgstr "左サイドタブ付きのモダンパネルを使用します。"

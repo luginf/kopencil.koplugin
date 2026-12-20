@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 256 256">
+	<path d="M0 0h256v256H0z" fill="none" />
+	<!-- The drawn line extending from the left edge to the pen tip -->
+	<path fill="#000000" d="M 0 212 H 145 V 236 H 0 Z" />
+	<!-- The marker pen, scaled to 0.85 -->
+	<g transform="translate(58 30) scale(0.85)">
+		<path fill="#000000" d="M253.66 106.34a8 8 0 0 0-11.32 0L192 156.69L107.31 72l50.35-50.34a8 8 0 1 0-11.32-11.32L96 60.69a16 16 0 0 0-2.82 18.81L72 100.69a16 16 0 0 0 0 22.62l4.69 4.69l-58.35 58.34a8 8 0 0 0 3.13 13.25l72 24A7.9 7.9 0 0 0 96 224a8 8 0 0 0 5.66-2.34L136 187.31l4.69 4.69a16 16 0 0 0 22.62 0l21.18-21.18a16 16 0 0 0 18.82-2.82l50.35-50.34a8 8 0 0 0 0-11.32 M118 175 L80 137 L36 181 L82 210 Z" />
+	</g>
+</svg>

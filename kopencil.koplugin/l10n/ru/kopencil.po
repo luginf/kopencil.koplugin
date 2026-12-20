@@ -1,0 +1,378 @@
+# KOPencil (kopencil.koplugin) — Russian translation
+# Author: yanllsama
+msgid ""
+msgstr ""
+"Project-Id-Version: KOPencil 2.81\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "KOPencil"
+msgstr "KOPencil"
+
+msgid "KOPencil Settings"
+msgstr "Настройки KOPencil"
+
+msgid "KOReader KOPencil Menu"
+msgstr "Меню KOPencil в KOReader"
+
+msgid "Enabled"
+msgstr "Включено"
+
+msgid "Enable or disable KOPencil drawing on pages."
+msgstr "Включить или отключить рисование KOPencil на страницах."
+
+msgid "Open Toolbar"
+msgstr "Открыть панель инструментов"
+
+msgid "Show Toolbar"
+msgstr "Показать панель инструментов"
+
+msgid "Advanced Settings"
+msgstr "Расширенные настройки"
+
+msgid "General"
+msgstr "Общие"
+
+msgid "Drawing"
+msgstr "Рисование"
+
+msgid "Highlight"
+msgstr "Выделение"
+
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Tools"
+msgstr "Инструменты"
+
+msgid "My Pens"
+msgstr "Мои ручки"
+
+msgid "Pencil"
+msgstr "Карандаш"
+
+msgid "Marker"
+msgstr "Маркер"
+
+msgid "Eraser"
+msgstr "Ластик"
+
+msgid "PEN TYPE"
+msgstr "ТИП РУЧКИ"
+
+msgid "PEN SIZE"
+msgstr "ТОЛЩИНА"
+
+msgid "ERASER SIZE"
+msgstr "РАЗМЕР ЛАСТИКА"
+
+msgid "PEN COLOR"
+msgstr "ЦВЕТ"
+
+msgid "MY SAVED COLORS"
+msgstr "МОИ ЦВЕТА"
+
+msgid "Hold to delete"
+msgstr "Удерживайте для удаления"
+
+msgid "Fineliner"
+msgstr "Линер"
+
+msgid "Ballpoint"
+msgstr "Шариковая"
+
+msgid "Fountain"
+msgstr "Перьевая"
+
+msgid "Calligraphy"
+msgstr "Каллиграфия"
+
+msgid "Graphite"
+msgstr "Графит"
+
+msgid "Spectrum"
+msgstr "Спектр"
+
+msgid "Color Spectrum"
+msgstr "Цветовой спектр"
+
+msgid "Brightness"
+msgstr "Яркость"
+
+msgid "Save Color"
+msgstr "Сохранить цвет"
+
+msgid "Apply"
+msgstr "Применить"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "OK"
+msgstr "ОК"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Yes"
+msgstr "Да"
+
+msgid "No"
+msgstr "Нет"
+
+msgid "Add Pen"
+msgstr "Добавить"
+
+msgid "Add Custom Pen"
+msgstr "Новая ручка"
+
+msgid "Edit Pen"
+msgstr "Изменить ручку"
+
+msgid "Save Pen"
+msgstr "Сохранить"
+
+msgid "Name"
+msgstr "Название"
+
+msgid "Pen Name"
+msgstr "Имя ручки"
+
+msgid "My Pen"
+msgstr "Моя ручка"
+
+msgid "Tap a pen to use · Hold to edit or delete"
+msgstr "Нажмите для выбора · Удерживайте для правки"
+
+msgid "Toolbar Position"
+msgstr "Положение панели"
+
+msgid "Toolbar Size"
+msgstr "Размер панели"
+
+msgid "Custom Toolbar Size (%)"
+msgstr "Свой размер (%)"
+
+msgid "Custom..."
+msgstr "Вручную..."
+
+msgid "Popup"
+msgstr "Всплывающее"
+
+msgid "Right"
+msgstr "Справа"
+
+msgid "Left"
+msgstr "Слева"
+
+msgid "Top"
+msgstr "Сверху"
+
+msgid "Very Large"
+msgstr "Очень большой"
+
+msgid "Large"
+msgstr "Большой"
+
+msgid "Medium (Default)"
+msgstr "Средний"
+
+msgid "Small"
+msgstr "Маленький"
+
+msgid "Very Small"
+msgstr "Очень маленький"
+
+msgid "Quick access pen icon"
+msgstr "Значок быстрого доступа"
+
+msgid "Show a small pen icon at the screen edge to open the panel."
+msgstr "Показывает значок в углу экрана для быстрого открытия панели."
+
+msgid "Icon Corner"
+msgstr "Угол значка"
+
+msgid "Bottom Right"
+msgstr "Снизу справа"
+
+msgid "Bottom Left"
+msgstr "Снизу слева"
+
+msgid "Top Right"
+msgstr "Сверху справа"
+
+msgid "Top Left"
+msgstr "Сверху слева"
+
+msgid "Show Undo on toolbar"
+msgstr "Кнопка «Отменить»"
+
+msgid "Show a quick Undo button in the toolbar."
+msgstr "Показывает кнопку быстрой отмены на панели."
+
+msgid "Hold-to-open toolbar"
+msgstr "Удержание для открытия панели"
+
+msgid "Hold pen still for 0.5s to open the toolbar."
+msgstr "Удерживайте перо неподвижно, чтобы открыть панель."
+
+msgid "Bookmark sync"
+msgstr "Синхронизация закладок"
+
+msgid "List annotated pages in KOReader Bookmarks."
+msgstr "Отображает страницы с заметками в закладках KOReader."
+
+msgid "Smart EPUB text tracking"
+msgstr "Умная привязка к тексту (EPUB и PDF)"
+
+msgid "Move and scale strokes & thickness with font size."
+msgstr "Сдвигает и масштабирует штрихи при смене шрифта, зума и поворота."
+
+msgid "Finger drawing"
+msgstr "Рисование пальцем"
+
+msgid "Allow drawing with your finger without a stylus."
+msgstr "Позволяет рисовать пальцем без стилуса."
+
+msgid "Hold to straighten"
+msgstr "Удержание для выравнивания"
+
+msgid "Pause at stroke end to snap lines, boxes & circles."
+msgstr "Пауза в конце штриха выравнивает линии, рамки и круги."
+
+msgid "Clean highlighter wash"
+msgstr "Чистый маркер"
+
+msgid "Prevent marker strokes from darkening on overlap."
+msgstr "Предотвращает затемнение маркера при наложении."
+
+msgid "Night mode true colors"
+msgstr "Точные цвета в ночном режиме"
+
+msgid "Keep pen colors natural in night mode."
+msgstr "Сохраняет естественные оттенки в ночном режиме."
+
+msgid "After Text Highlight"
+msgstr "После выделения текста"
+
+msgid "Direct Highlight"
+msgstr "Сразу выделить"
+
+msgid "Show Options"
+msgstr "Показать меню"
+
+msgid "Eraser ring cursor"
+msgstr "Кольцо ластика"
+
+msgid "Show a ring under the stylus tip while erasing."
+msgstr "Показывает кольцо под кончиком при стирании."
+
+msgid "Swap Eraser and Highlighter"
+msgstr "Поменять ластик и маркер"
+
+msgid "Swap stylus eraser and highlighter button functions."
+msgstr "Меняет местами кнопки ластика и выделения на стилусе."
+
+msgid "Text highlight (side button)"
+msgstr "Выделение текста (боковая кнопка)"
+
+msgid "Hold stylus side button to highlight words."
+msgstr "Удерживайте боковую кнопку для выделения слов."
+
+msgid "Clear this page's drawings"
+msgstr "Очистить рисунки на странице"
+
+msgid "Clear all pages' drawings"
+msgstr "Очистить рисунки на всех страницах"
+
+msgid "Preview cache: empty"
+msgstr "Кэш превью: пуст"
+
+msgid "Preview cache: %1 KB"
+msgstr "Кэш превью: %1 КБ"
+
+msgid "Preview cache: %1 MB"
+msgstr "Кэш превью: %1 МБ"
+
+msgid "Cleared all annotation preview images for this book."
+msgstr "Кэш превью для этой книги очищен."
+
+msgid "Export your annotated pages with ink & highlights:"
+msgstr "Экспорт страниц с заметками и выделениями:"
+
+msgid "Export current page (PDF)"
+msgstr "Текущая страница (PDF)"
+
+msgid "Export page range (PDF)..."
+msgstr "Диапазон страниц (PDF)..."
+
+msgid "Export whole book (PDF)"
+msgstr "Вся книга (PDF)"
+
+msgid "Current page (PNG)"
+msgstr "Текущая страница (PNG)"
+
+msgid "Annotated pages (PNG)"
+msgstr "Страницы с заметками (PNG)"
+
+msgid "Export current page (PNG)"
+msgstr "Экспорт текущей страницы (PNG)"
+
+msgid "Export all annotated pages (PNG)"
+msgstr "Все страницы с заметками (PNG)"
+
+msgid "Nothing to undo."
+msgstr "Нечего отменять."
+
+msgid "No annotated pages to export."
+msgstr "Нет страниц с заметками для экспорта."
+
+msgid "Exported page to:\n%1"
+msgstr "Страница сохранена в:\n%1"
+
+msgid "Exported %1 page(s) to:\n%2"
+msgstr "Экспортировано стр. (%1) в:\n%2"
+
+msgid "Export failed: %1"
+msgstr "Ошибка экспорта: %1"
+
+msgid "Export Page Range (PDF)"
+msgstr "Экспорт диапазона страниц (PDF)"
+
+msgid "Export PDF"
+msgstr "Создать PDF"
+
+msgid "Invalid page range."
+msgstr "Неверный диапазон страниц."
+
+msgid "Pencil enabled"
+msgstr "KOPencil включён"
+
+msgid "Pencil disabled"
+msgstr "KOPencil отключён"
+
+msgid "Pencil: show toolbar"
+msgstr "KOPencil: показать панель"
+
+msgid "Pencil: advanced settings"
+msgstr "KOPencil: расширенные настройки"
+
+msgid "Pencil: toggle on/off"
+msgstr "KOPencil: вкл/выкл"
+
+msgid "Pencil: toggle pencil/eraser"
+msgstr "KOPencil: ручка/ластик"
+
+msgid "Pencil: undo"
+msgstr "KOPencil: отменить"
+
+msgid "Modern design"
+msgstr "Современный дизайн"
+
+msgid "Use the side-tabbed floating panel layout."
+msgstr "Использовать панель с боковыми вкладками."
