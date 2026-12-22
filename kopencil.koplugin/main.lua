@@ -32,6 +32,7 @@ local ToolbarUI = require("lib/toolbar_ui")
 local SettingsUI = require("lib/settings_ui")
 local PDFExport = require("lib/pdf_export")
 local Updater = require("lib/updater")
+local FingerInput = require("lib/finger_input")
 local Screen = Device.screen
 local Size = require("ui/size")
 local InfoMessage = require("ui/widget/infomessage")
@@ -116,6 +117,7 @@ local Pencil = InputContainer:extend{
 
     -- Stylus callback for lowest latency (via Input:registerStylusCallback)
     stylus_callback_registered = false,
+    finger_mode = false, -- draw with a finger; never saved, off for each book
     pen_down = false,
     erasing = false,  -- Track if currently in erase mode (for finger modifier)
     pen_x = 0,
@@ -292,6 +294,12 @@ function Pencil:init()
     self:initDebugLog()
 
     -- Register custom actions for gesture mapping
+    Dispatcher:registerAction("kopencil_toggle_finger", {
+        category = "none",
+        event = "PencilToggleFingerMode",
+        title = _("Pencil: toggle finger drawing"),
+        reader = true,
+    })
     Dispatcher:registerAction("kopencil_toggle_tool", {
         category = "none",
         event = "PencilToggleTool",
@@ -405,6 +413,7 @@ end
 -- Uses the new Input:registerStylusCallback() API that intercepts stylus events
 -- before they reach the gesture detector
 function Pencil:setupStylusCallback()
+    FingerInput.install(self)
     if self.stylus_callback_registered then return end
 
     local Input = Device.input
@@ -447,7 +456,9 @@ end
 -- Transform stylus coordinates based on screen rotation
 -- Raw stylus coordinates are in hardware space; framebuffer expects logical (rotated) space
 function Pencil:transformCoordinates(x, y)
-    local rotation = Screen:getRotationMode()
+    -- Finger contacts follow the touch panel's rotation, like KOReader's gestures.
+    local rotation = self._finger_active and Screen.getTouchRotation
+        and Screen:getTouchRotation() or Screen:getRotationMode()
     return PencilGeometry.transformForRotation(x, y, rotation, Screen:getWidth(), Screen:getHeight())
 end
 
@@ -563,10 +574,10 @@ function Pencil:handleStylusSlot(input, slot)
     end
 
     -- Don't capture pen input when a menu or overlay is on top of the reader
-    if self:isOverlayActive() then return false end
+    if not slot.from_finger and self:isOverlayActive() then return false end
 
     -- Check quick-access corner pen icon on initial stylus touch
-    if slot.id and slot.id >= 0 and not self.pen_down and self.quick_trigger_enabled and not self._toolbar_widget then
+    if slot.id and slot.id >= 0 and not self.pen_down and (self.quick_trigger_enabled or self.finger_mode) and not self._toolbar_widget then
         local qx, qy = self:transformCoordinates(slot.x or 0, slot.y or 0)
         if self:isPointInQuickTrigger(qx, qy) then
             self._hold_triggered = true
@@ -743,7 +754,7 @@ function Pencil:handleStylusSlot(input, slot)
     local raw_x_check = slot.x or 0
     local raw_y_check = slot.y or 0
     local check_x, check_y = self:transformCoordinates(raw_x_check, raw_y_check)
-    if not self:isEnabled() or self:isOverlayActive(check_x, check_y) then return false end
+    if not self:isEnabled() or (not slot.from_finger and self:isOverlayActive(check_x, check_y)) then return false end
 
     -- Log in debug mode
     if self.input_debug_mode then
@@ -922,6 +933,7 @@ end
 
 -- Teardown stylus callback
 function Pencil:teardownStylusCallback()
+    FingerInput.uninstall(self)
     if not self.stylus_callback_registered then return end
 
     local Input = Device.input
@@ -1804,6 +1816,30 @@ function Pencil:setEnabled(enabled)
     G_reader_settings:saveSetting("kopencil_enabled", enabled)
 end
 
+function Pencil:setFingerMode(on)
+    if on then
+        if not self:isEnabled() then self:setEnabled(true) end
+        self:setupPenInput()
+        FingerInput.install(self)
+        self.finger_mode = true
+    else
+        self.finger_mode = false
+        FingerInput.release(self)
+    end
+    UIManager:setDirty(self.view and self.view.dialog or "all", "ui")
+end
+
+function Pencil:onPencilToggleFingerMode()
+    self:setFingerMode(not self.finger_mode)
+    UIManager:show(InfoMessage:new{
+        text = self.finger_mode
+            and _("Finger drawing on.\nCorner pen icon: toolbar. Top edge: reader menu.")
+            or _("Finger drawing off"),
+        timeout = self.finger_mode and 3 or 1,
+    })
+    return true
+end
+
 -- Show the modern toolbar (floating popup or docked right/left/top strip)
 function Pencil:showToolbarPanel()
     return ToolbarUI.show(self, PLUGIN_DIR, _)
@@ -1906,6 +1942,15 @@ function Pencil:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     self:onPencilToggleEnabled()
+                end,
+            },
+            {
+                text = _("Finger drawing"),
+                checked_func = function()
+                    return self.finger_mode
+                end,
+                callback = function()
+                    self:onPencilToggleFingerMode()
                 end,
                 separator = true,
             },
@@ -2608,7 +2653,7 @@ function Pencil:getQuickTriggerRect()
 end
 
 function Pencil:isPointInQuickTrigger(px, py)
-    if not self.quick_trigger_enabled or not px or not py then return false end
+    if not (self.quick_trigger_enabled or self.finger_mode) or not px or not py then return false end
     local r = self:getQuickTriggerRect()
     local pad = Screen:scaleBySize(10)
     return px >= r.x - pad and px <= r.x + r.w + pad
@@ -2616,7 +2661,7 @@ function Pencil:isPointInQuickTrigger(px, py)
 end
 
 function Pencil:paintQuickTriggerIcon(bb)
-    if not self.quick_trigger_enabled then return end
+    if not (self.quick_trigger_enabled or self.finger_mode) then return end
     if self._toolbar_widget then return end
     local r = self:getQuickTriggerRect()
     local icon_sz = math.max(14, math.floor(r.w * 0.56))

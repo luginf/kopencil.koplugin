@@ -439,3 +439,15 @@ msgstr ""
 
 msgid "KOPencil is up to date!"
 msgstr ""
+
+msgid "Finger drawing on.\nCorner pen icon: toolbar. Top edge: reader menu."
+msgstr ""
+
+msgid "Finger drawing off"
+msgstr ""
+
+msgid "Finger drawing"
+msgstr ""
+
+msgid "Pencil: toggle finger drawing"
+msgstr ""

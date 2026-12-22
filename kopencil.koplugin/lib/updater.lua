@@ -1,7 +1,7 @@
 --[[--
 Safe GitHub Releases Updater for KOPencil (kopencil.koplugin) — Author: yanllsama.
 
-Checks https://api.github.com/repos/yanllsama/kopencil.koplugin/releases/latest,
+Checks https://api.github.com/repos/luginf/kopencil.koplugin/releases/latest,
 downloads kopencil.koplugin.zip (following redirects), validates the archive
 (PK header + main.lua + _meta.lua), installs cleanly over plugin_dir without
 touching user strokes or settings, and prompts to restart KOReader.
@@ -25,8 +25,8 @@ local Updater = {}
 
 Updater.REPO_OWNER = "yanllsama"
 Updater.REPO_NAME  = "kopencil.koplugin"
-Updater.REPO_URL   = "https://github.com/yanllsama/kopencil.koplugin"
-Updater.API_URL    = "https://api.github.com/repos/yanllsama/kopencil.koplugin/releases/latest"
+Updater.REPO_URL   = "https://github.com/luginf/kopencil.koplugin"
+Updater.API_URL    = "https://api.github.com/repos/luginf/kopencil.koplugin/releases/latest"
 Updater.AUTO_CHECK_INTERVAL_S = 86400 -- 24 hours
 
 --- Read current installed plugin version from _meta.lua.

@@ -439,3 +439,15 @@ msgstr "Impossible de vérifier les mises à jour :"
 
 msgid "KOPencil is up to date!"
 msgstr "KOPencil est à jour !"
+
+msgid "Finger drawing on.\nCorner pen icon: toolbar. Top edge: reader menu."
+msgstr "Dessin au doigt activé.\nIcône crayon dans le coin : barre d'outils. Bord haut : menu de la liseuse."
+
+msgid "Finger drawing off"
+msgstr "Dessin au doigt désactivé"
+
+msgid "Finger drawing"
+msgstr "Dessin au doigt"
+
+msgid "Pencil: toggle finger drawing"
+msgstr "Crayon : activer/désactiver le dessin au doigt"

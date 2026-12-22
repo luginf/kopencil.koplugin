@@ -640,6 +640,12 @@ function PopupPanel:buildModernFrame()
         panel_ref:rebuildInPlace()
     end))
 
+    table.insert(rail_col, VerticalSpan:new{ width = rail_gap })
+    table.insert(rail_col, makeSoftPill("☝", rail_btn, rail_btn, chip_face, plugin.finger_mode, function()
+        plugin:setFingerMode(not plugin.finger_mode)
+        panel_ref:rebuildInPlace()
+    end))
+
     table.insert(rail_col, VerticalSpan:new{ width = s(10) })
     table.insert(rail_col, LineWidget:new{ dimen = Geom:new{ w = rail_btn - s(8), h = 1 }, background = LIGHT_BORDER })
     table.insert(rail_col, VerticalSpan:new{ width = s(10) })
@@ -1128,6 +1134,13 @@ function PopupPanel:buildClassicFrame()
     local act_sz = hdr_h
     local actions = HorizontalGroup:new{ align = "center" }
     local actions_w = 0
+
+    table.insert(actions, makeSoftPill("☝", act_sz, hdr_h, chip_face, plugin.finger_mode, function()
+        plugin:setFingerMode(not plugin.finger_mode)
+        panel_ref:rebuildInPlace()
+    end))
+    table.insert(actions, HorizontalSpan:new{ width = s(6) })
+    actions_w = actions_w + act_sz + s(6)
 
     if plugin.toolbar_show_undo then
         table.insert(actions, makeSoftPill("↩", act_sz, hdr_h, chip_face, false, function()
@@ -2025,6 +2038,13 @@ function DockedStrip:buildFrame()
     table.insert(group, makeSoftPill(">", nav_w, nav_h, chip_face, false, function() turnPage(1) end))
 
     addGap(); addDiv(); addGap()
+
+    -- Finger drawing on/off
+    table.insert(group, makeSoftPill("☝", btn_sz, sc(28), chip_face, plugin.finger_mode, function()
+        plugin:setFingerMode(not plugin.finger_mode)
+        dock_ref:rebuildInPlace()
+    end))
+    addGap(sc(4))
 
     -- Undo, Settings, Close
     if plugin.toolbar_show_undo then

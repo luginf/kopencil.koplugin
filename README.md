@@ -62,6 +62,19 @@ Unzip the download, copy the `kopencil.koplugin` folder into KOReader's `plugins
    - Hold the stylus side button (or use highlight mode) to create native KOReader text highlights directly.
 6. **Advanced Settings:** Open **KOPencil Settings** to customize toolbar position, toolbar size (`35%–120%`), **Modern design** (left-rail layout) vs. the classic 2-tab layout, corner shortcut icon, night mode colors, eraser ring, and export options.
 
+## Finger drawing (this fork)
+
+For touch readers without a stylus digitizer. Turn it on with **Tools → KOPencil → Finger drawing**, the **☝** toolbar button, or a gesture bound to *Pencil: toggle finger drawing*. It is always off when a book is opened.
+
+While it is on:
+
+- One finger draws with the current tool; swipes no longer turn pages.
+- The corner pen icon is always shown and opens the toolbar.
+- Touches starting at the very top of the screen go to KOReader, so the reader menu stays reachable.
+- There is no palm rejection.
+
+This has not been tested on a real device yet.
+
 ## Screenshots
 
 <table>
