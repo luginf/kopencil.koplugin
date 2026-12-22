@@ -69,13 +69,32 @@ local HAIRLINE     = Blitbuffer.Color8(0xE0)
 local MUTED_TXT    = Blitbuffer.Color8(0x5A)
 local CHARCOAL     = Blitbuffer.Color8(0x2A)
 
+-- Active-color theme state (updated whenever toolbar/strip rebuilds so every active button,
+-- toggle, and tool ring dynamically follows the currently selected pen color!)
+local ACTIVE_ACCENT    = CHARCOAL
+local ACTIVE_ACCENT_FG = Blitbuffer.COLOR_WHITE
+local ACTIVE_TINT      = ACTIVE_BG
+
+local function setActiveAccent(col)
+    local c = col or CHARCOAL
+    local r, g, b = PenEngine.colorToRGB(c)
+    r, g, b = r or 0, g or 0, b or 0
+    local lum = 0.299 * r + 0.587 * g + 0.114 * b
+    ACTIVE_ACCENT = c
+    ACTIVE_ACCENT_FG = (lum > 165) and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    local tr = math.floor(255 - (255 - r) * 0.18 + 0.5)
+    local tg = math.floor(255 - (255 - g) * 0.18 + 0.5)
+    local tb = math.floor(255 - (255 - b) * 0.18 + 0.5)
+    ACTIVE_TINT = Blitbuffer.ColorRGB32(tr, tg, tb, 0xFF)
+end
+
 local function makeSoftPill(label, w, h, face, selected, on_tap, on_hold)
-    local bw = selected and 0 or 1
+    local bw = 1
     local fr = FrameContainer:new{
         width = w, height = h,
         bordersize = bw,
-        color = LIGHT_BORDER,
-        background = selected and CHARCOAL or SURFACE_BG,
+        color = selected and Blitbuffer.COLOR_DARK_GRAY or LIGHT_BORDER,
+        background = selected and ACTIVE_ACCENT or SURFACE_BG,
         radius = math.max(0, math.floor(math.min(w, h) / 2) - bw - 1),
         padding = 0, margin = 0,
         [1] = CenterContainer:new{
@@ -84,7 +103,7 @@ local function makeSoftPill(label, w, h, face, selected, on_tap, on_hold)
                 text = label,
                 face = face,
                 bold = selected,
-                fgcolor = selected and Blitbuffer.COLOR_WHITE or CHARCOAL,
+                fgcolor = selected and ACTIVE_ACCENT_FG or CHARCOAL,
                 max_width = math.max(10, w - 10),
             },
         },
@@ -174,8 +193,8 @@ local function makeCircleToolButton(plugin_dir, icon_name, diameter, selected, f
     local fr = FrameContainer:new{
         width = diameter, height = diameter,
         bordersize = bw,
-        color = selected and CHARCOAL or HAIRLINE,
-        background = selected and ACTIVE_BG or Blitbuffer.COLOR_WHITE,
+        color = selected and ACTIVE_ACCENT or HAIRLINE,
+        background = selected and ACTIVE_TINT or Blitbuffer.COLOR_WHITE,
         radius = math.max(0, math.floor(diameter / 2) - bw - 1),
         padding = 0, margin = 0,
         [1] = CenterContainer:new{
@@ -361,6 +380,8 @@ local function showDockedColorPopover(plugin, tr, dock_ref)
     local active_tool = plugin.current_tool or TOOL_PEN
     local cur_cname = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].color_name
     local cur_col = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].color or Blitbuffer.COLOR_BLACK
+    local theme_col = (not is_eraser and cur_col) or (plugin.tool_settings[TOOL_PEN] and plugin.tool_settings[TOOL_PEN].color) or Blitbuffer.COLOR_BLACK
+    setActiveAccent(theme_col)
     local popover
 
     local sw_w = is_top and sc(34) or sc(32)
@@ -601,6 +622,8 @@ function PopupPanel:buildModernFrame()
     local active_style  = plugin.current_pen_style or PenEngine.STYLE_FINELINER
     local cur_width     = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].width or (is_eraser and 20 or 3)
     local cur_col       = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].color or Blitbuffer.COLOR_BLACK
+    local theme_col     = (not is_eraser and cur_col) or (plugin.tool_settings[TOOL_PEN] and plugin.tool_settings[TOOL_PEN].color) or Blitbuffer.COLOR_BLACK
+    setActiveAccent(theme_col)
 
     local style_labels = {
         fineliner   = _("Fineliner"),
@@ -790,16 +813,30 @@ function PopupPanel:buildModernFrame()
             makeSoftPill("+", step_sz, step_sz, chip_face, false, function() slider:setValue(slider.value + step_d, false) end),
         })
 
-        -- Quick contextual toggles (like in the reference video!)
-        if active_tool == TOOL_HIGHLIGHTER then
+        -- Quick contextual iOS toggles below width slider (themed with active pen color!)
+        if active_tool == TOOL_PEN then
             table.insert(right_inner, VerticalSpan:new{ width = s(10) })
             table.insert(right_inner, ToggleSwitch.buildRow({
                 width = inner_w,
-                title = _("Hold to straighten"),
+                title = _("Straight line"),
                 title_size = fs(19),
-                checked = plugin.hold_to_straighten,
+                checked = plugin.pen_straight_line,
+                accent_color = ACTIVE_ACCENT,
                 callback = function(v)
-                    plugin.hold_to_straighten = v
+                    plugin.pen_straight_line = v
+                    plugin:saveSettings()
+                end,
+            }))
+        elseif active_tool == TOOL_HIGHLIGHTER then
+            table.insert(right_inner, VerticalSpan:new{ width = s(10) })
+            table.insert(right_inner, ToggleSwitch.buildRow({
+                width = inner_w,
+                title = _("Auto straight line"),
+                title_size = fs(19),
+                checked = plugin.highlighter_straight_line,
+                accent_color = ACTIVE_ACCENT,
+                callback = function(v)
+                    plugin.highlighter_straight_line = v
                     plugin:saveSettings()
                 end,
             }))
@@ -808,6 +845,7 @@ function PopupPanel:buildModernFrame()
                 title = _("Clean highlighter wash"),
                 title_size = fs(19),
                 checked = plugin.clean_highlighter_wash,
+                accent_color = ACTIVE_ACCENT,
                 callback = function(v)
                     plugin.clean_highlighter_wash = v
                     plugin:saveSettings()
@@ -821,6 +859,7 @@ function PopupPanel:buildModernFrame()
                 title = _("Eraser ring cursor"),
                 title_size = fs(19),
                 checked = plugin.eraser_ring_enabled,
+                accent_color = ACTIVE_ACCENT,
                 callback = function(v)
                     plugin.eraser_ring_enabled = v
                     plugin:saveSettings()
@@ -1100,6 +1139,8 @@ function PopupPanel:buildClassicFrame()
     local active_style = plugin.current_pen_style or PenEngine.STYLE_FINELINER
     local cur_width    = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].width or (is_eraser and 20 or 3)
     local cur_col      = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].color or Blitbuffer.COLOR_BLACK
+    local theme_col    = (not is_eraser and cur_col) or (plugin.tool_settings[TOOL_PEN] and plugin.tool_settings[TOOL_PEN].color) or Blitbuffer.COLOR_BLACK
+    setActiveAccent(theme_col)
 
     local style_labels = {
         fineliner   = _("Fineliner"),
@@ -1314,6 +1355,60 @@ function PopupPanel:buildClassicFrame()
             HorizontalSpan:new{ width = s(8) },
             makeSoftPill("+", step_sz, step_sz, chip_face, false, function() slider:setValue(slider.value + step_d, false) end),
         })
+
+        -- Contextual iOS toggles below width slider (themed with active pen color!)
+        if active_tool == TOOL_PEN then
+            table.insert(inner, VerticalSpan:new{ width = s(10) })
+            table.insert(inner, ToggleSwitch.buildRow({
+                width = inner_w,
+                title = _("Straight line"),
+                title_size = fs(19),
+                checked = plugin.pen_straight_line,
+                accent_color = ACTIVE_ACCENT,
+                callback = function(v)
+                    plugin.pen_straight_line = v
+                    plugin:saveSettings()
+                end,
+            }))
+        elseif active_tool == TOOL_HIGHLIGHTER then
+            table.insert(inner, VerticalSpan:new{ width = s(10) })
+            table.insert(inner, ToggleSwitch.buildRow({
+                width = inner_w,
+                title = _("Auto straight line"),
+                title_size = fs(19),
+                checked = plugin.highlighter_straight_line,
+                accent_color = ACTIVE_ACCENT,
+                callback = function(v)
+                    plugin.highlighter_straight_line = v
+                    plugin:saveSettings()
+                end,
+            }))
+            table.insert(inner, ToggleSwitch.buildRow({
+                width = inner_w,
+                title = _("Clean highlighter wash"),
+                title_size = fs(19),
+                checked = plugin.clean_highlighter_wash,
+                accent_color = ACTIVE_ACCENT,
+                callback = function(v)
+                    plugin.clean_highlighter_wash = v
+                    plugin:saveSettings()
+                    UIManager:setDirty(plugin.view, "ui")
+                end,
+            }))
+        elseif is_eraser then
+            table.insert(inner, VerticalSpan:new{ width = s(12) })
+            table.insert(inner, ToggleSwitch.buildRow({
+                width = inner_w,
+                title = _("Eraser ring cursor"),
+                title_size = fs(19),
+                checked = plugin.eraser_ring_enabled,
+                accent_color = ACTIVE_ACCENT,
+                callback = function(v)
+                    plugin.eraser_ring_enabled = v
+                    plugin:saveSettings()
+                end,
+            }))
+        end
 
         -- 4. Strictly Immutable 5 + 5 Preset Colors + Dedicated "My Saved Colors" Section
         if not is_eraser then
@@ -1917,6 +2012,8 @@ function DockedStrip:buildFrame()
     local active_tool = plugin.current_tool or TOOL_PEN
     local is_eraser = (active_tool == TOOL_ERASER)
     local cur_col = plugin.tool_settings[active_tool] and plugin.tool_settings[active_tool].color or Blitbuffer.COLOR_BLACK
+    local theme_col = (not is_eraser and cur_col) or (plugin.tool_settings[TOOL_PEN] and plugin.tool_settings[TOOL_PEN].color) or Blitbuffer.COLOR_BLACK
+    setActiveAccent(theme_col)
 
     local btn_sz = sc(38)
     local gap = sc(5)
@@ -1949,7 +2046,7 @@ function DockedStrip:buildFrame()
         end))
     end
 
-    -- Compact Pen Type picker button (only when Pencil is active) + ★ My Pens button
+    -- Contextual quick toggles on the strip (themed with active pen color!) + ★ My Pens
     if active_tool == TOOL_PEN then
         addGap(sc(4))
         table.insert(group, makeSoftPill("✎▾", btn_sz, sc(26), chip_face, false, function()
@@ -1958,6 +2055,33 @@ function DockedStrip:buildFrame()
                     dock_ref:rebuildInPlace()
                 end)
             end)
+        end))
+        addGap(sc(4))
+        table.insert(group, makeSoftPill("━", btn_sz, sc(26), chip_face, plugin.pen_straight_line == true, function()
+            plugin.pen_straight_line = not plugin.pen_straight_line
+            plugin:saveSettings()
+            dock_ref:rebuildInPlace()
+        end))
+    elseif active_tool == TOOL_HIGHLIGHTER then
+        addGap(sc(4))
+        table.insert(group, makeSoftPill("━", btn_sz, sc(26), chip_face, plugin.highlighter_straight_line == true, function()
+            plugin.highlighter_straight_line = not plugin.highlighter_straight_line
+            plugin:saveSettings()
+            dock_ref:rebuildInPlace()
+        end))
+        addGap(sc(4))
+        table.insert(group, makeSoftPill("✦", btn_sz, sc(26), chip_face, plugin.clean_highlighter_wash == true, function()
+            plugin.clean_highlighter_wash = not plugin.clean_highlighter_wash
+            plugin:saveSettings()
+            UIManager:setDirty(plugin.view, "ui")
+            dock_ref:rebuildInPlace()
+        end))
+    elseif is_eraser then
+        addGap(sc(4))
+        table.insert(group, makeSoftPill("○", btn_sz, sc(26), chip_face, plugin.eraser_ring_enabled == true, function()
+            plugin.eraser_ring_enabled = not plugin.eraser_ring_enabled
+            plugin:saveSettings()
+            dock_ref:rebuildInPlace()
         end))
     end
     addGap(sc(4))
@@ -2026,13 +2150,27 @@ function DockedStrip:buildFrame()
 
     addGap(); addDiv(); addGap()
 
-    -- Undo, Settings, Close
+    -- Undo, Full Panel, Settings, Close
     if plugin.toolbar_show_undo then
         table.insert(group, makeSoftPill("↩", btn_sz, sc(28), chip_face, false, function()
             if plugin.undo_stack and #plugin.undo_stack > 0 then plugin:undoLastStroke() end
         end))
         addGap(sc(4))
     end
+
+    table.insert(group, makeSoftPill("⤢", btn_sz, sc(26), chip_face, false, function()
+        local saved_pos = plugin.toolbar_position
+        if plugin._toolbar_widget then
+            UIManager:close(plugin._toolbar_widget)
+            plugin._toolbar_widget = nil
+        end
+        plugin.toolbar_position = "popup"
+        UIManager:nextTick(function()
+            plugin:showToolbarPanel()
+            plugin.toolbar_position = saved_pos
+        end)
+    end))
+    addGap(sc(4))
 
     local gear_cont = InputContainer:new{
         dimen = Geom:new{ w = btn_sz, h = sc(28) },

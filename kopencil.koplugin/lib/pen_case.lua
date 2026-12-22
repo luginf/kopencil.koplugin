@@ -21,7 +21,7 @@ local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local InputContainer = require("ui/widget/container/inputcontainer")
-local InputDialog = require("ui/widget/inputdialog")
+local InputText = require("ui/widget/inputtext")
 local LineWidget = require("ui/widget/linewidget")
 local PenEngine = require("lib/pen_engine")
 local Size = require("ui/size")
@@ -105,13 +105,22 @@ end
 
 PenCase.PenPreviewWidget = PenPreviewWidget
 
-local function makeChip(label, w, h, selected, face, on_tap)
-    local bw = selected and 0 or Size.border.thin
+local function accentTextColor(col)
+    if not col then return Blitbuffer.COLOR_WHITE end
+    local r, g, b = PenEngine.colorToRGB(col)
+    local lum = 0.299 * (r or 0) + 0.587 * (g or 0) + 0.114 * (b or 0)
+    return (lum > 165) and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+end
+
+local function makeChip(label, w, h, selected, face, on_tap, accent_col)
+    local sel_bg = accent_col or Blitbuffer.COLOR_BLACK
+    local sel_fg = accent_col and accentTextColor(accent_col) or Blitbuffer.COLOR_WHITE
+    local bw = selected and 1 or Size.border.thin
     local fr = FrameContainer:new{
         width = w, height = h,
         bordersize = bw,
-        color = Blitbuffer.Color8(0xB0),
-        background = selected and Blitbuffer.COLOR_BLACK or Blitbuffer.Color8(0xF2),
+        color = selected and Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.Color8(0xB0),
+        background = selected and sel_bg or Blitbuffer.Color8(0xF2),
         radius = math.max(0, math.floor(h / 2) - bw - 1),
         padding = 0, margin = 0,
         [1] = CenterContainer:new{
@@ -120,18 +129,24 @@ local function makeChip(label, w, h, selected, face, on_tap)
                 text = label,
                 face = face,
                 bold = selected,
-                fgcolor = selected and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK,
+                fgcolor = selected and sel_fg or Blitbuffer.COLOR_BLACK,
                 max_width = w - 6,
             },
         },
     }
-    local cont = InputContainer:new{
+    local cont
+    cont = InputContainer:new{
         dimen = Geom:new{ w = w, h = h },
         [1] = fr,
+        ges_events = {
+            Tap = { GestureRange:new{ ges = "tap", range = function() return cont.dimen end } },
+        },
     }
-    cont.ges_events = {
-        Tap = { GestureRange:new{ ges = "tap", range = function() return cont.dimen end } },
-    }
+    -- CRITICAL: Record exact painted screen (x, y) so GestureRange hit-testing works inside modal dialogs!
+    function cont:paintTo(bb, x, y)
+        self.dimen = Geom:new{ x = x, y = y, w = w, h = h }
+        fr:paintTo(bb, x, y)
+    end
     function cont:onTap() on_tap(); return true end
     return cont
 end
@@ -210,32 +225,139 @@ function PenCase.showEditor(plugin, tr, edit_idx, on_saved)
         })
         table.insert(body, VerticalSpan:new{ width = sc(10) })
 
-        -- Name row (tap to rename)
+        -- Modern centered Pen Name modal dialog (always renders ABOVE PopupPanel & Edit Pen!)
         local name_btn = makeChip(_("Name") .. ": " .. cur_name, inner_w, sc(32), false, chip_face, function()
-            local idlg
-            idlg = InputDialog:new{
-                title = _("Pen Name"),
-                input = cur_name,
-                buttons = {
-                    {
-                        { text = _("Cancel"), callback = function() UIManager:close(idlg) end },
-                        {
-                            text = _("OK"),
-                            is_enter_default = true,
-                            callback = function()
-                                local txt = idlg:getInputText()
-                                UIManager:close(idlg)
-                                if txt and txt:match("%S") then
-                                    cur_name = txt:match("^%s*(.-)%s*$")
-                                    dialog:rebuildInPlace()
-                                end
-                            end,
-                        },
-                    },
+            local sw2, sh2 = Screen:getWidth(), Screen:getHeight()
+            local mw = math.min(sw2 - sc(36), sc(380))
+            local mpad = sc(18)
+            local miw = mw - mpad * 2
+            local ndlg, input_box, card_frame
+
+            local function closeNameDlg()
+                if not ndlg then return end
+                local d = ndlg
+                ndlg = nil
+                if input_box and input_box.onCloseKeyboard then
+                    pcall(input_box.onCloseKeyboard, input_box)
+                end
+                UIManager:close(d)
+            end
+
+            local function commitName()
+                local txt = input_box and input_box:getText() or ""
+                closeNameDlg()
+                if txt and txt:match("%S") then
+                    cur_name = txt:match("^%s*(.-)%s*$")
+                    dialog:rebuildInPlace()
+                end
+            end
+
+            -- Pre-create modal container so InputText has a valid `parent = ndlg` at init time!
+            ndlg = InputContainer:new{
+                modal = true,
+                dimen = Geom:new{ x = 0, y = 0, w = sw2, h = sh2 },
+                key_events = {
+                    Close = { { "Back" } },
+                },
+                ges_events = {
+                    TapClose = { GestureRange:new{ ges = "tap", range = function() return ndlg and ndlg.dimen or Geom:new{ x = 0, y = 0, w = sw2, h = sh2 } end } },
                 },
             }
-            UIManager:show(idlg)
-            idlg:onShowKeyboard()
+
+            input_box = InputText:new{
+                text = cur_name,
+                face = Font:getFace("cfont", 19),
+                width = miw - sc(18),
+                focused = true,
+                scroll = false,
+                allow_newline = false,
+                parent = ndlg,
+                enter_callback = commitName,
+            }
+
+            local btn_gap = sc(10)
+            local bw2 = math.floor((miw - btn_gap) / 2)
+            local card_inner = VerticalGroup:new{
+                align = "left",
+                TextWidget:new{
+                    text = _("Pen Name"),
+                    face = title_face,
+                    bold = true,
+                    fgcolor = Blitbuffer.COLOR_BLACK,
+                },
+                VerticalSpan:new{ width = sc(12) },
+                FrameContainer:new{
+                    width = miw,
+                    bordersize = Size.border.thin,
+                    color = Blitbuffer.Color8(0x70),
+                    background = Blitbuffer.COLOR_WHITE,
+                    radius = sc(10),
+                    padding = sc(8),
+                    margin = 0,
+                    [1] = input_box,
+                },
+                VerticalSpan:new{ width = sc(14) },
+                HorizontalGroup:new{
+                    align = "center",
+                    makeChip(_("Cancel"), bw2, sc(38), false, chip_face, closeNameDlg),
+                    HorizontalSpan:new{ width = btn_gap },
+                    makeChip(_("OK"), bw2, sc(38), true, chip_face, commitName, cur_col),
+                },
+            }
+
+            card_frame = FrameContainer:new{
+                width = mw,
+                bordersize = Size.border.window,
+                color = cur_col,
+                background = Blitbuffer.COLOR_WHITE,
+                radius = sc(16),
+                padding = mpad,
+                [1] = card_inner,
+            }
+
+            -- Center perfectly horizontally & vertically in the upper 56% above the on-screen keyboard
+            local avail_h = math.max(sc(220), math.floor(sh2 * 0.56))
+            ndlg[1] = CenterContainer:new{
+                dimen = Geom:new{ w = sw2, h = avail_h },
+                [1] = card_frame,
+            }
+            ndlg._card = card_frame
+            local orig_card_paint = card_frame.paintTo
+            function card_frame:paintTo(bb, x, y)
+                local sz = self:getSize()
+                ndlg._card_rect = Geom:new{ x = x, y = y, w = sz.w, h = sz.h }
+                return orig_card_paint(self, bb, x, y)
+            end
+            ndlg.onCloseDialog = closeNameDlg
+            function ndlg:onClose()
+                closeNameDlg()
+                return true
+            end
+            function ndlg:onTapClose(_, ges)
+                local c = self._card_rect or (self._card and self._card.dimen)
+                if ges and ges.pos and c then
+                    local x, y = ges.pos.x, ges.pos.y
+                    if x >= c.x and x < c.x + c.w and y >= c.y and y < c.y + c.h then
+                        return false
+                    end
+                end
+                closeNameDlg()
+                return true
+            end
+            function ndlg:onShow()
+                UIManager:setDirty(self, function() return "flashui", self._card.dimen or self.dimen end)
+                if input_box and input_box.onShowKeyboard then
+                    pcall(input_box.onShowKeyboard, input_box)
+                end
+                return true
+            end
+            function ndlg:onCloseWidget()
+                if input_box and input_box.onCloseKeyboard then
+                    pcall(input_box.onCloseKeyboard, input_box)
+                end
+                UIManager:setDirty("all", function() return "ui", self._card.dimen or self.dimen end)
+            end
+            UIManager:show(ndlg)
         end)
         table.insert(body, name_btn)
         table.insert(body, VerticalSpan:new{ width = sc(10) })
@@ -255,7 +377,7 @@ function PenCase.showEditor(plugin, tr, edit_idx, on_saved)
                     cur_style = sid
                     cur_tool = stool
                     dialog:rebuildInPlace()
-                end))
+                end, cur_col))
             end
             table.insert(body, r)
             if row_idx == 0 then table.insert(body, VerticalSpan:new{ width = sc(6) }) end
@@ -400,6 +522,8 @@ function PenCase.showEditor(plugin, tr, edit_idx, on_saved)
     end
 
     local card = buildCard()
+    -- Must be `modal = true` so Edit Pen stacks ABOVE modal PopupPanel/QuickPenCase,
+    -- and child Pen Name dialog + VirtualKeyboard also use `modal = true` so they stack ABOVE Edit Pen!
     dialog = InputContainer:new{
         modal = true,
         dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh },

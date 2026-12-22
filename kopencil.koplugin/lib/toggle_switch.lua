@@ -91,7 +91,9 @@ function ToggleSwitch:paintTo(bb, x, y)
 
     if self.checked then
         local fill = self.accent_color or Blitbuffer.COLOR_BLACK
-        paintPill(bb, x, y, w, h, fill)
+        -- Subtle 1px dark outline ensures even bright yellow/pastel active colors stay crisp on e-ink
+        paintPill(bb, x, y, w, h, Blitbuffer.COLOR_DARK_GRAY)
+        paintPill(bb, x + 1, y + 1, w - 2, h - 2, fill)
         local pad = max(2, floor(h * 0.12))
         local kr = r - pad
         paintFilledCircle(bb, x + w - r, cy, kr, Blitbuffer.COLOR_DARK_GRAY)

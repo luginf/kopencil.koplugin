@@ -439,3 +439,30 @@ msgstr "Impossibile controllare gli aggiornamenti:"
 
 msgid "KOPencil is up to date!"
 msgstr "KOPencil è aggiornato!"
+
+msgid "EPUB tracking report"
+msgstr "Rapporto tracciamento EPUB"
+
+msgid "Log font-change tracking to kopencil_reflow_report.txt."
+msgstr "Registra il tracciamento dei tratti al cambio font in kopencil_reflow_report.txt."
+
+msgid "Straight"
+msgstr "Dritto"
+
+msgid "Straight highlighter lines"
+msgstr "Linee dritte evidenziatore"
+
+msgid "Automatically draw highlighter strokes as straight lines."
+msgstr "Disegna automaticamente i tratti dell'evidenziatore come linee dritte."
+
+msgid "Straight line"
+msgstr "Linea dritta"
+
+msgid "Auto straight line"
+msgstr "Linea dritta auto"
+
+msgid "Stylus signal report"
+msgstr "Rapporto segnale stilo"
+
+msgid "Log touch & stylus signals to kopencil_input_report.txt."
+msgstr "Registra i segnali touch e stilo in kopencil_input_report.txt."

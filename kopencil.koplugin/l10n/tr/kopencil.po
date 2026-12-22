@@ -439,3 +439,30 @@ msgstr "Güncellemeler kontrol edilemedi:"
 
 msgid "KOPencil is up to date!"
 msgstr "KOPencil güncel!"
+
+msgid "EPUB tracking report"
+msgstr "EPUB takip raporu"
+
+msgid "Log font-change tracking to kopencil_reflow_report.txt."
+msgstr "Yazı tipi değişiminde çizim takibini kopencil_reflow_report.txt dosyasına yazar."
+
+msgid "Straight"
+msgstr "Düz Çiz"
+
+msgid "Straight highlighter lines"
+msgstr "Fosforlu kalem düz çizgi"
+
+msgid "Automatically draw highlighter strokes as straight lines."
+msgstr "Fosforlu kalem çizimlerini otomatik olarak düz çizgi çizer."
+
+msgid "Straight line"
+msgstr "Düz çizgi"
+
+msgid "Auto straight line"
+msgstr "Otomatik düz çizgi"
+
+msgid "Stylus signal report"
+msgstr "Kalem sinyal raporu"
+
+msgid "Log touch & stylus signals to kopencil_input_report.txt."
+msgstr "Dokunma ve kalem sinyallerini kopencil_input_report.txt dosyasına kaydeder."
