@@ -439,3 +439,30 @@ msgstr "アップデートを確認できませんでした:"
 
 msgid "KOPencil is up to date!"
 msgstr "KOPencilは最新です！"
+
+msgid "EPUB tracking report"
+msgstr "EPUB追従レポート"
+
+msgid "Log font-change tracking to kopencil_reflow_report.txt."
+msgstr "フォント変更時のストローク追従結果を kopencil_reflow_report.txt に記録します。"
+
+msgid "Straight"
+msgstr "直線"
+
+msgid "Straight highlighter lines"
+msgstr "蛍光ペンの自動直線"
+
+msgid "Automatically draw highlighter strokes as straight lines."
+msgstr "蛍光ペンのストロークを自動的に直線として描画します。"
+
+msgid "Straight line"
+msgstr "直線モード"
+
+msgid "Auto straight line"
+msgstr "自動直線"
+
+msgid "Stylus signal report"
+msgstr "スタイラス信号レポート"
+
+msgid "Log touch & stylus signals to kopencil_input_report.txt."
+msgstr "タッチとスタイラスの信号を kopencil_input_report.txt に記録します。"

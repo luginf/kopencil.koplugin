@@ -439,3 +439,30 @@ msgstr "Update-Prüfung fehlgeschlagen:"
 
 msgid "KOPencil is up to date!"
 msgstr "KOPencil ist auf dem neuesten Stand!"
+
+msgid "EPUB tracking report"
+msgstr "EPUB-Tracking-Bericht"
+
+msgid "Log font-change tracking to kopencil_reflow_report.txt."
+msgstr "Protokolliert die Strichverfolgung bei Schriftwechsel in kopencil_reflow_report.txt."
+
+msgid "Straight"
+msgstr "Gerade"
+
+msgid "Straight highlighter lines"
+msgstr "Gerade Textmarker-Linien"
+
+msgid "Automatically draw highlighter strokes as straight lines."
+msgstr "Zeichnet Textmarker-Striche automatisch als gerade Linien."
+
+msgid "Straight line"
+msgstr "Gerade Linie"
+
+msgid "Auto straight line"
+msgstr "Automatisch gerade"
+
+msgid "Stylus signal report"
+msgstr "Stift-Signalbericht"
+
+msgid "Log touch & stylus signals to kopencil_input_report.txt."
+msgstr "Touch- und Stiftsignale in kopencil_input_report.txt protokollieren."

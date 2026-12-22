@@ -694,22 +694,28 @@ function SettingsUI.show(plugin, tr, initial_tab)
                     end,
                 },
                 {
+                    title = _("EPUB tracking report"),
+                    subtitle = _("Log font-change tracking to kopencil_reflow_report.txt."),
+                    checked = plugin.reflow_debug_report,
+                    callback = function(v)
+                        plugin:setReflowDebugReport(v)
+                    end,
+                },
+                {
+                    title = _("Stylus signal report"),
+                    subtitle = _("Log touch & stylus signals to kopencil_input_report.txt."),
+                    checked = plugin.input_debug_mode,
+                    callback = function(v)
+                        plugin:setInputDebugMode(v)
+                    end,
+                },
+                {
                     title = _("Hold to straighten"),
                     subtitle = _("Pause at stroke end to snap lines, boxes & circles."),
                     checked = plugin.hold_to_straighten,
                     callback = function(v)
                         plugin.hold_to_straighten = v
                         plugin:saveSettings()
-                    end,
-                },
-                {
-                    title = _("Clean highlighter wash"),
-                    subtitle = _("Prevent marker strokes from darkening on overlap."),
-                    checked = plugin.clean_highlighter_wash,
-                    callback = function(v)
-                        plugin.clean_highlighter_wash = v
-                        plugin:saveSettings()
-                        UIManager:setDirty(plugin.view, "ui")
                     end,
                 },
                 {
@@ -793,57 +799,85 @@ function SettingsUI.show(plugin, tr, initial_tab)
                 fgcolor = MUTED_TXT,
                 max_width = inner_w,
             })
-            table.insert(body_target, VerticalSpan:new{ width = sc(10) })
-            local export_btns = ButtonTable:new{
-                width = inner_w,
-                shrink_unneeded_width = false,
-                buttons = {
-                    {
-                        {
-                            text = _("Export current page (PDF)"),
-                            callback = function()
-                                UIManager:close(dialog)
-                                UIManager:nextTick(function() plugin:exportCurrentPagePDF() end)
-                            end,
+            table.insert(body_target, VerticalSpan:new{ width = sc(12) })
+
+            local function makeExportCard(title_txt, badge_txt, w, primary, on_tap)
+                local h = sc(44)
+                local bg = primary and theme.accent or theme.tint
+                local fg = primary and theme.text_on_accent or CHARCOAL
+                local brd = primary and Blitbuffer.COLOR_DARK_GRAY or theme.soft_border
+                local badge_w = TextWidget:new{
+                    text = badge_txt,
+                    face = sub_face,
+                    bold = true,
+                    fgcolor = primary and theme.text_on_accent or theme.title_color,
+                }
+                local t_w = TextWidget:new{
+                    text = title_txt,
+                    face = lbl_face,
+                    bold = true,
+                    fgcolor = fg,
+                    max_width = math.max(60, w - sc(32) - badge_w:getSize().w),
+                }
+                local sp_w = math.max(sc(6), w - sc(24) - t_w:getSize().w - badge_w:getSize().w)
+                local fr = FrameContainer:new{
+                    width = w, height = h,
+                    bordersize = 1,
+                    color = brd,
+                    background = bg,
+                    radius = sc(12),
+                    padding_left = sc(12), padding_right = sc(12),
+                    padding_top = 0, padding_bottom = 0,
+                    [1] = CenterContainer:new{
+                        dimen = Geom:new{ w = w - sc(24), h = h - 2 },
+                        [1] = HorizontalGroup:new{
+                            align = "center",
+                            t_w,
+                            HorizontalSpan:new{ width = sp_w },
+                            badge_w,
                         },
                     },
-                    {
-                        {
-                            text = _("Export page range (PDF)..."),
-                            callback = function()
-                                UIManager:close(dialog)
-                                UIManager:nextTick(function() plugin:exportRangePDF() end)
-                            end,
-                        },
-                    },
-                    {
-                        {
-                            text = _("Export whole book (PDF)"),
-                            callback = function()
-                                UIManager:close(dialog)
-                                UIManager:nextTick(function() plugin:exportWholeBookPDF() end)
-                            end,
-                        },
-                    },
-                    {
-                        {
-                            text = _("Current page (PNG)"),
-                            callback = function()
-                                UIManager:close(dialog)
-                                UIManager:nextTick(function() plugin:exportCurrentPagePNG() end)
-                            end,
-                        },
-                        {
-                            text = _("Annotated pages (PNG)"),
-                            callback = function()
-                                UIManager:close(dialog)
-                                UIManager:nextTick(function() plugin:exportAllAnnotatedPagesPNG() end)
-                            end,
-                        },
-                    },
-                },
-            }
-            table.insert(body_target, export_btns)
+                }
+                local cont = InputContainer:new{ dimen = Geom:new{ w = w, h = h }, [1] = fr }
+                cont.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = function() return cont.dimen end } } }
+                function cont:paintTo(bb, x, y)
+                    self.dimen = Geom:new{ x = x, y = y, w = w, h = h }
+                    fr:paintTo(bb, x, y)
+                end
+                function cont:onTap() on_tap(); return true end
+                return cont
+            end
+
+            local function runExport(fn)
+                UIManager:close(dialog)
+                UIManager:nextTick(fn)
+            end
+
+            table.insert(body_target, makeExportCard(_("Export current page (PDF)"), "PDF ›", inner_w, true, function()
+                runExport(function() plugin:exportCurrentPagePDF() end)
+            end))
+            table.insert(body_target, VerticalSpan:new{ width = sc(8) })
+            table.insert(body_target, makeExportCard(_("Export page range (PDF)..."), "PDF ›", inner_w, false, function()
+                runExport(function() plugin:exportRangePDF() end)
+            end))
+            table.insert(body_target, VerticalSpan:new{ width = sc(8) })
+            table.insert(body_target, makeExportCard(_("Export whole book (PDF)"), "PDF ›", inner_w, false, function()
+                runExport(function() plugin:exportWholeBookPDF() end)
+            end))
+            table.insert(body_target, VerticalSpan:new{ width = sc(12) })
+
+            local half_gap = sc(8)
+            local half_w = math.floor((inner_w - half_gap) / 2)
+            table.insert(body_target, HorizontalGroup:new{
+                align = "center",
+                makeExportCard(_("Current page (PNG)"), "PNG", half_w, false, function()
+                    runExport(function() plugin:exportCurrentPagePNG() end)
+                end),
+                HorizontalSpan:new{ width = half_gap },
+                makeExportCard(_("Annotated pages (PNG)"), "PNG", inner_w - half_w - half_gap, false, function()
+                    runExport(function() plugin:exportAllAnnotatedPagesPNG() end)
+                end),
+            })
 
         elseif cur_tab == "about" then
             local ver = (plugin.getVersion and plugin:getVersion()) or "1.02"

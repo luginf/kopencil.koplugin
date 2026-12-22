@@ -191,6 +191,9 @@ end
 
 -- Merge boxes that sit on the SAME visual line into one clean bounding box per line.
 -- Fixes both inline DOM fragments (e.g. `<i>word</i>,`) and multi-word wrapped spans!
+-- v2.87: two-phase (strict sort -> line clustering -> per-line x merge). The old tolerance
+-- comparator was non-transitive, which could interleave lines and split ONE visual line
+-- into several pieces (= broken underlines & extra circle pieces).
 local function mergeLineBoxes(boxes, sw)
     if not boxes or #boxes <= 1 then return boxes end
     local sorted = {}
@@ -198,35 +201,38 @@ local function mergeLineBoxes(boxes, sw)
     table.sort(sorted, function(a, b)
         local cya = a.y + a.h * 0.5
         local cyb = b.y + b.h * 0.5
-        local tol = min(a.h, b.h) * 0.55
-        if abs(cya - cyb) <= tol then
-            return a.x < b.x
-        end
-        return cya < cyb
+        if cya ~= cyb then return cya < cyb end
+        return a.x < b.x
     end)
+    -- Phase 1: cluster into visual lines (anchored on the line's FIRST box => stable bands)
+    local lines = {}
+    local cur = nil
+    for _, b in ipairs(sorted) do
+        local cyb = b.y + b.h * 0.5
+        if cur and abs(cyb - cur.cy) <= min(cur.h, b.h) * 0.55 then
+            cur.items[#cur.items + 1] = b
+        else
+            cur = { cy = cyb, h = b.h, items = { b } }
+            lines[#lines + 1] = cur
+        end
+    end
+    -- Phase 2: inside each line, sort by x and merge neighbours
     local max_gap = max(120, (sw or 1000) * 0.45)
     local merged = {}
-    for _, b in ipairs(sorted) do
-        local last = merged[#merged]
-        if last then
-            local cya = last.y + last.h * 0.5
-            local cyb = b.y + b.h * 0.5
-            local tol = min(last.h, b.h) * 0.55
-            local hgap = b.x - (last.x + last.w)
-            if abs(cya - cyb) <= tol and hgap <= max_gap then
+    for _, ln in ipairs(lines) do
+        table.sort(ln.items, function(a, b) return a.x < b.x end)
+        local last = nil
+        for _, b in ipairs(ln.items) do
+            if last and (b.x - (last.x + last.w)) <= max_gap then
                 local nx0 = min(last.x, b.x)
                 local ny0 = min(last.y, b.y)
                 local nx1 = max(last.x + last.w, b.x + b.w)
                 local ny1 = max(last.y + last.h, b.y + b.h)
-                last.x = nx0
-                last.y = ny0
-                last.w = nx1 - nx0
-                last.h = ny1 - ny0
+                last.x, last.y, last.w, last.h = nx0, ny0, nx1 - nx0, ny1 - ny0
             else
-                merged[#merged + 1] = { x = b.x, y = b.y, w = b.w, h = b.h }
+                last = { x = b.x, y = b.y, w = b.w, h = b.h }
+                merged[#merged + 1] = last
             end
-        else
-            merged[#merged + 1] = { x = b.x, y = b.y, w = b.w, h = b.h }
         end
     end
     return merged
@@ -356,22 +362,29 @@ end
 -- 2. Otherwise (inter-line gap!), probe UPWARD first so underlines below Line N NEVER jump
 --    onto Line N+1 even when closer to Line N+1's top edge!
 -- 3. Fall back to downward probe only if no word sits directly above within line gap.
-local function queryWordForSpanSample(doc, sx, sy, stroke_x0, stroke_x1)
+local function queryWordForSpanSample(doc, sx, sy, stroke_x0, stroke_x1, is_hl)
     -- Step 1: Direct interior hit (highlighter / strikethrough)
+    -- Real Kobo data: CREngine line boxes touch with 0px gap, so a pen underline drawn 2px
+    -- below Line N lands inside the TOP 22% of Line N+1's box. For non-highlighters in that
+    -- top band, probe UPWARD first so underlines never lock onto the line below as below=false!
     local direct = queryWordAt(doc, sx, sy, 2)
     if direct and direct.box and distPointToBox(sx, sy, direct.box) <= 1.5
             and horizOverlap(stroke_x0, stroke_x1, direct.box) > 0 then
-        return direct
+        local in_top_edge = (not is_hl) and ((sy - direct.box.y) < direct.box.h * 0.22)
+        if not in_top_edge then
+            return direct
+        end
     end
 
     -- Step 2: Upward probes first (human underlines sit BELOW text!)
-    local up_offsets = { -4, -8, -12, -16, -22, -28, -36 }
+    -- Use max_dist=14 so wide justified inter-word spaces NEVER fall through to the line below!
+    local up_offsets = { -4, -8, -12, -16, -22, -28, -36, -44 }
     for _, dy in ipairs(up_offsets) do
-        local c = queryWordAt(doc, sx, sy + dy, 6)
+        local c = queryWordAt(doc, sx, sy + dy, 14)
         if c and c.box then
             local b = c.box
             -- Accept if word sits above (or spans) sy and overlaps the stroke horizontally
-            if (b.y + b.h <= sy + 6) and sx >= b.x - 4 and sx <= b.x + b.w + 4
+            if (b.y + b.h <= sy + 8) and sx >= b.x - 10 and sx <= b.x + b.w + 10
                     and horizOverlap(stroke_x0, stroke_x1, b) > 0 then
                 return c
             end
@@ -397,23 +410,25 @@ local function queryWordForSpanSample(doc, sx, sy, stroke_x0, stroke_x1)
     return nil
 end
 
--- Multi-sample span word discovery: finds the true dominant line and exact leftmost/rightmost
--- covered words for any underline, strikethrough, or highlighter stroke.
-local function discoverSpanWords(doc, pts, bbox)
+-- Multi-sample span word discovery: finds the true dominant line and exact leftmost,
+-- midpoint, and rightmost covered words for any short or full-line underline/highlighter.
+local function discoverSpanWords(doc, pts, bbox, is_hl)
     local n = #pts
-    if n < 2 then return nil, nil end
+    if n < 2 then return nil, nil, nil end
 
-    -- Sample up to 11 evenly-spaced points along the stroke (avoiding extreme 0%/100% tails
-    -- that might protrude 2-4px into inter-word spaces, while still checking near-ends).
-    local frac_list = { 0.04, 0.12, 0.22, 0.32, 0.42, 0.50, 0.58, 0.68, 0.78, 0.88, 0.96 }
+    -- Dynamic dense sampling (~every 22px, 11..44 samples) so long 900px underlines
+    -- NEVER skip short 2-letter words at the start, middle, or end!
+    local bw = max(1, bbox.x1 - bbox.x0)
+    local sample_count = max(11, min(44, floor(bw / 22) + 2))
     local seen = {}
     local found = {}
 
-    for _, t in ipairs(frac_list) do
+    for si = 0, sample_count - 1 do
+        local t = 0.02 + 0.96 * (si / max(1, sample_count - 1))
         local idx = max(1, min(n, floor(1 + (n - 1) * t + 0.5)))
         local p = pts[idx]
         if p then
-            local c = queryWordForSpanSample(doc, p.x, p.y, bbox.x0, bbox.x1)
+            local c = queryWordForSpanSample(doc, p.x, p.y, bbox.x0, bbox.x1, is_hl)
             if c and c.box then
                 local key = tostring(c.xp0) .. "|" .. tostring(c.seg)
                 if not seen[key] then
@@ -424,13 +439,14 @@ local function discoverSpanWords(doc, pts, bbox)
         end
     end
 
-    -- Also check exact midpoint if stroke had very few points (e.g. straightened 2-point line)
-    if #found == 0 then
+    -- Also interpolate along chord if stroke had very few points (e.g. straightened 2-point line)
+    if #found == 0 or n <= 4 then
         local p1, p2 = pts[1], pts[n]
-        for _, t in ipairs(frac_list) do
+        for si = 0, sample_count - 1 do
+            local t = 0.02 + 0.96 * (si / max(1, sample_count - 1))
             local sx = p1.x + (p2.x - p1.x) * t
             local sy = p1.y + (p2.y - p1.y) * t
-            local c = queryWordForSpanSample(doc, sx, sy, bbox.x0, bbox.x1)
+            local c = queryWordForSpanSample(doc, sx, sy, bbox.x0, bbox.x1, is_hl)
             if c and c.box then
                 local key = tostring(c.xp0) .. "|" .. tostring(c.seg)
                 if not seen[key] then
@@ -441,7 +457,7 @@ local function discoverSpanWords(doc, pts, bbox)
         end
     end
 
-    if #found == 0 then return nil, nil end
+    if #found == 0 then return nil, nil, nil end
 
     -- Group discovered words by visual line band
     local lines = {}
@@ -472,14 +488,14 @@ local function discoverSpanWords(doc, pts, bbox)
     -- Pick dominant line (highest horizontal overlap; small tie-break bonus for line ABOVE stroke!)
     local best_line, best_score = nil, -math.huge
     for _, ln in ipairs(lines) do
-        local above_bonus = (ln.cy <= stroke_cy + 2) and 12 or 0
+        local above_bonus = (ln.cy <= stroke_cy + 2) and 14 or 0
         local score = ln.overlap + above_bonus
         if score > best_score then
             best_score = score
             best_line = ln
         end
     end
-    if not (best_line and #best_line.words >= 1) then return nil, nil end
+    if not (best_line and #best_line.words >= 1) then return nil, nil, nil end
 
     -- Filter out words barely grazed (< 25% of word AND < 8px) so accidental space overshoot never attaches!
     local kept = {}
@@ -492,14 +508,29 @@ local function discoverSpanWords(doc, pts, bbox)
     end
     if #kept == 0 then kept = best_line.words end
 
-    -- Pick leftmost and rightmost words on the dominant line
-    local w_first, w_last = kept[1], kept[1]
-    for i = 2, #kept do
-        local c = kept[i]
-        if c.box.x < w_first.box.x then w_first = c end
-        if (c.box.x + c.box.w) > (w_last.box.x + w_last.box.w) then w_last = c end
+    -- v2.87 edge probes: short words at the very START/END of the stroke ("ve", "da", "bu")
+    -- can fall between the sampling points. Probe both stroke ends on the dominant line so the
+    -- underline is anchored to the REAL last word, never to empty space.
+    local kseen = {}
+    for _, c in ipairs(kept) do kseen[tostring(c.xp0)] = true end
+    for _, ex in ipairs({ bbox.x0 + 3, bbox.x1 - 3 }) do
+        local c = queryWordAt(doc, ex, best_line.cy, 3)
+        if c and c.box and not kseen[tostring(c.xp0)]
+                and abs((c.box.y + c.box.h * 0.5) - best_line.cy) <= best_line.h * 0.5 then
+            local ov = horizOverlap(bbox.x0, bbox.x1, c.box)
+            if ov >= min(8, c.box.w * 0.25) then
+                kseen[tostring(c.xp0)] = true
+                kept[#kept + 1] = c
+            end
+        end
     end
-    return w_first, w_last
+
+    -- Sort kept words left-to-right so we get exact leftmost, midpoint checkpoint, and rightmost!
+    table.sort(kept, function(a, b) return a.box.x < b.box.x end)
+    local w_first = kept[1]
+    local w_last = kept[#kept]
+    local w_mid = (#kept >= 3) and kept[floor((#kept + 1) * 0.5)] or nil
+    return w_first, w_last, w_mid
 end
 
 -- Find the word (or same-line multi-word enclosure!) that BEST matches a stroke's bounding box.
@@ -511,8 +542,14 @@ local function findBestWordsForBbox(doc, bbox)
     local bh = max(10, bbox.y1 - bbox.y0)
     local bbox_area = bw * bh
 
-    -- Collect candidates from a 5x3 interior grid
-    local xs = { cx, cx - bw * 0.18, cx + bw * 0.18, cx - bw * 0.34, cx + bw * 0.34 }
+    -- Collect candidates from a dynamic dense interior grid (9..32 cols x 3 rows)
+    -- so wide 5-6 word circles/boxes NEVER skip a short word in the middle or edges!
+    local col_n = max(9, min(32, floor(bw / 24) + 2))
+    local xs = {}
+    for ci = 0, col_n - 1 do
+        local frac = 0.06 + 0.88 * (ci / max(1, col_n - 1))
+        xs[#xs + 1] = bbox.x0 + bw * frac
+    end
     local ys = { cy, cy - bh * 0.22, cy + bh * 0.22 }
     local seen = {}
     local candidates = {}
@@ -559,7 +596,7 @@ local function findBestWordsForBbox(doc, bbox)
         local wcy = b.y + b.h * 0.5
         local center_inside = (wcx >= bbox.x0 + 2 and wcx <= bbox.x1 - 2
             and wcy >= bbox.y0 and wcy <= bbox.y1)
-        if center_inside and cand.word_cov >= 0.55 and abs(wcy - best_cy) <= max(best.box.h, b.h) * 0.60 then
+        if center_inside and cand.word_cov >= 0.45 and abs(wcy - best_cy) <= max(best.box.h, b.h) * 0.65 then
             enclosed[#enclosed + 1] = cand.w
         end
     end
@@ -684,8 +721,16 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
     local p_start = stroke.points[1]
     local p_end = stroke.points[#stroke.points]
     local end_to_end_x = abs(p_end.x - p_start.x)
+    local end_to_end_y = abs(p_end.y - p_start.y)
+    local chord = sqrt(end_to_end_x * end_to_end_x + end_to_end_y * end_to_end_y)
+    local path_len = 0
+    for i = 2, #stroke.points do
+        local dxp = stroke.points[i].x - stroke.points[i - 1].x
+        local dyp = stroke.points[i].y - stroke.points[i - 1].y
+        path_len = path_len + sqrt(dxp * dxp + dyp * dyp)
+    end
     local is_highlighter = (stroke.tool == "highlighter" or stroke.tool == "accent")
-    local is_open_line = (end_to_end_x >= bw * 0.58)
+    local is_open_line = (end_to_end_x >= bw * 0.58) and (path_len <= 1 or chord >= path_len * 0.70)
     local is_flat_horizontal = (bw >= 20) and (is_highlighter or bw >= bh * 1.8)
 
     -- 0. Rigid multi-stroke handwriting cohesion (ONLY for whitespace/margin notes!):
@@ -742,14 +787,16 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
         end
     end
 
-    -- 1. Dual-anchor horizontal span (ONLY for open horizontal underlines / strikethroughs / highlighters!)
+    -- 1. Dual-anchor (plus midpoint checkpoint) horizontal span for underlines / strikethroughs / highlighters!
+    -- Allow natural hand slant on long 500-900px underlines (`bh <= max(box_h * 1.45, bw * 0.16)`)
+    -- since `is_open_line` already strictly excludes closed circles & boxes!
     if is_open_line and is_flat_horizontal then
-        local w0, w1 = discoverSpanWords(doc, stroke.points, bbox)
+        local w0, w1, w_mid = discoverSpanWords(doc, stroke.points, bbox, is_highlighter)
         if w0 and w1 and w0.box and w1.box then
             local box_y0 = min(w0.box.y, w1.box.y)
             local box_y1 = max(w0.box.y + w0.box.h, w1.box.y + w1.box.h)
             local box_h = max(1, box_y1 - box_y0)
-            local not_enclosing_height = (bh <= box_h * 1.05) or is_highlighter
+            local not_enclosing_height = is_highlighter or (bh <= max(box_h * 1.45, bw * 0.16))
             if not_enclosing_height then
                 local ref_x0 = w0.box.x
                 local ref_x1 = max(ref_x0 + 1, w1.box.x + w1.box.w)
@@ -761,6 +808,8 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
                     xp0 = w0.xp0,
                     xp1 = w0.xp1,
                     seg = w0.seg,
+                    mid_xp0 = w_mid and w_mid.xp0 or nil,
+                    mid_xp1 = w_mid and w_mid.xp1 or nil,
                     end_xp0 = w1.xp0,
                     end_xp1 = w1.xp1,
                     end_seg = w1.seg,
@@ -894,6 +943,17 @@ function ReflowAnchor.getLayoutKey(ui)
         return "pdf|" .. tostring(rot) .. "|" .. tostring(sw) .. "x" .. tostring(sh)
     end
     local fs = getFontSize(ui) or 0
+    local font_face = ""
+    local line_sp = ""
+    if ui then
+        if ui.document and ui.document.configurable then
+            font_face = tostring(ui.document.configurable.font_face or "")
+            line_sp = tostring(ui.document.configurable.line_spacing or "")
+        elseif ui.doc_settings then
+            font_face = tostring(ui.doc_settings:readSetting("font_face") or "")
+            line_sp = tostring(ui.doc_settings:readSetting("copt_line_spacing") or "")
+        end
+    end
     local doc_hash = ""
     local page_cnt = 0
     if ui and ui.document then
@@ -913,6 +973,8 @@ function ReflowAnchor.getLayoutKey(ui)
         doc_hash,
         tostring(page_cnt),
         tostring(fs),
+        font_face,
+        line_sp,
         tostring(rot),
         tostring(sw) .. "x" .. tostring(sh),
     }, "|")
@@ -1056,26 +1118,55 @@ local function clampScale(s)
     return s
 end
 
---- Compute proportional scale factor from measured word box height & font size.
--- Prefers measured `cur_box.h / orig_h` when consistent with `cur_fs / orig_font_size`
--- so font-family changes and CSS `em` headings scale accurately!
+--- Compute proportional scale factor from font size (authoritative) or measured box height.
+-- Prefer `cur_fs / orig_font_size` whenever available so switching to a tall-metric font
+-- family at the SAME font size (e.g. Literata -> Noto Naskh Arabic) does NOT artificially
+-- inflate stroke widths or outer padding!
 local function computeScale(a, cur_box, cur_fs)
-    local fs_scale = nil
     if a.orig_font_size and cur_fs and a.orig_font_size > 0 and cur_fs > 0 then
-        fs_scale = cur_fs / a.orig_font_size
+        return clampScale(cur_fs / a.orig_font_size)
     end
-    local h_scale = nil
     if a.orig_h and a.orig_h > 4 and cur_box and cur_box.h and cur_box.h > 4 then
-        h_scale = cur_box.h / a.orig_h
+        return clampScale(cur_box.h / a.orig_h)
     end
-    if h_scale and fs_scale then
-        local rel_diff = abs(h_scale - fs_scale) / max(0.1, fs_scale)
-        if rel_diff <= 0.40 then
-            return clampScale(h_scale)
+    return 1.0
+end
+
+-- Asymmetric tall-metric font guard (e.g. Literata -> Noto Naskh Arabic):
+-- v2.87: only trigger when CREngine box height is > 1.30x expected (genuine Arabic/tall-descent
+-- fonts with huge empty bottom padding). Normal Latin fonts (Literata, Arial, Calibri, Georgia)
+-- vary by 5-20% naturally and MUST use their own CREngine box so underlines & circles never
+-- cut through descenders or misalign across fonts!
+local function getEffectiveBoxY(a, c0_y, c1_y, scale)
+    local ch = c1_y - c0_y
+    if a and a.orig_h and a.orig_h > 4 and scale and scale > 0 then
+        local expected_h = a.orig_h * scale
+        if ch > expected_h * 1.30 then
+            local eff_h = min(ch, expected_h * 1.18)
+            return c0_y, c0_y + eff_h
         end
-        return clampScale(fs_scale)
     end
-    return clampScale(h_scale or fs_scale or 1.0)
+    return c0_y, c1_y
+end
+
+-- Clamp vertical exterior padding of enclosing circles/boxes so shapes NEVER bleed into
+-- adjacent lines above or below!
+local function mapEnclosingY(py, o0_y, o1_y, c0_y, c1_y, scale)
+    local eff_h = max(1, c1_y - c0_y)
+    local max_ext = max(4, min(11, eff_h * 0.20))
+    if py < o0_y then
+        local ext = min(max_ext, (o0_y - py) * scale)
+        return c0_y - ext
+    elseif py > o1_y then
+        local ext = min(max_ext, (py - o1_y) * scale)
+        return c1_y + ext
+    else
+        local oh = o1_y - o0_y
+        if oh <= 0.5 then
+            return (c0_y + c1_y) * 0.5
+        end
+        return c0_y + ((py - o0_y) / oh) * eff_h
+    end
 end
 
 --- Compute scaled stroke width strictly proportional to text size.
@@ -1085,29 +1176,133 @@ local function computeScaledWidth(orig_width, a, cur_box, cur_fs, fallback_scale
     return max(1, floor(w * ws + 0.5))
 end
 
+-- Unified underline / highlighter Y position for BOTH wrapped and single-line spans.
+-- Guarantees 0px vertical step when consecutive sentences merge onto the same line
+-- after dramatic font-family changes (e.g. Literata -> Noto Naskh Arabic)!
+local function computeSpanLineY(nb, a, scale, is_hl)
+    local eff_y0, eff_y1 = getEffectiveBoxY(a, nb.y, nb.y + nb.h, scale)
+    local eff_h = max(1, eff_y1 - eff_y0)
+    if is_hl then
+        -- Lock transformed highlighters strictly to the visual vertical center of the letters
+        -- so two consecutive lines that merge onto one line join with 0px vertical step!
+        return floor(eff_y0 + eff_h * 0.50 + 0.5)
+    end
+    if a.below then
+        -- Real Kobo data: CREngine box bottom (eff_y1) touches the top of the next line with
+        -- 0px gap! Place underlines 2-4px INSIDE the bottom of the line cell (below letters,
+        -- cleanly above the next line) so they never bleed into the line below.
+        local inset = max(2, min(4, floor(eff_h * 0.06 + 0.5)))
+        return floor(eff_y1 - inset + 0.5)
+    end
+    local rel_y = a.orig_cy_rel or 0.5
+    rel_y = max(-0.20, min(1.15, rel_y))
+    return floor(eff_y0 + eff_h * rel_y + 0.5)
+end
+
 -- Helper to build clean per-line wrapped segments for a multi-line or cross-page span
 local function buildWrappedSpanResult(stroke, a, page, multi_boxes, scale, scaled_width)
     if not (multi_boxes and #multi_boxes >= 1) then return nil end
     local is_hl = (stroke.tool == "highlighter" or stroke.tool == "accent")
-    local rel_y = a.orig_cy_rel or (a.below and 0.95 or 0.5)
-    if is_hl then
-        rel_y = max(0.15, min(0.85, rel_y))
-    else
-        rel_y = max(-0.25, min(1.30, rel_y))
-    end
     local segs = {}
+    local meta = {}
+    local flat = is_hl or a.below
     for _, nb in ipairs(multi_boxes) do
         if nb.w > 2 then
-            local ly
-            if not is_hl and a.orig_under_gap and a.orig_under_gap > 0 then
-                ly = floor(nb.y + nb.h + a.orig_under_gap * scale + 0.5)
-            else
-                ly = floor(nb.y + nb.h * rel_y + 0.5)
-            end
+            local ly = computeSpanLineY(nb, a, scale, is_hl)
             segs[#segs + 1] = {
                 { x = floor(nb.x + 0.5), y = ly },
                 { x = floor(nb.x + nb.w + 0.5), y = ly },
             }
+            meta[#segs] = flat and { box_y = nb.y, h = nb.h, hl = is_hl } or false
+        end
+    end
+    if #segs == 0 then return nil end
+    return {
+        _line_meta = meta,
+        page = page,
+        tool = stroke.tool,
+        pen_style = stroke.pen_style,
+        width = scaled_width,
+        color = stroke.color,
+        color_name = stroke.color_name,
+        alpha = stroke.alpha,
+        datetime = stroke.datetime,
+        points = segs[1],
+        extra_segments = #segs > 1 and segs or nil,
+        _source_stroke = stroke,
+    }
+end
+
+-- v2.87 "sliced" enclosure: when a multi-word circle/box (`word_span`) wraps across 2+ lines
+-- (or a page boundary) after a font-family / font-size change, draw the pieces of ONE circle:
+--   first line  -> left cap, open on the right   `(‾‾‾‾`
+--   middle line -> only top & bottom lines        ` ‾‾‾‾ `
+--   last line   -> open on the left, right cap    ` ‾‾‾‾)`
+-- The eye reads this as one continuous enclosure instead of 2 separate circles.
+-- `starts_here` / `ends_here` = false when the true start/end is on another page.
+local function buildWrappedEnclosureResult(stroke, a, page, multi_boxes, scale, scaled_width, starts_here, ends_here)
+    if not (multi_boxes and #multi_boxes >= 1) then return nil end
+    local valid = {}
+    for _, nb in ipairs(multi_boxes) do
+        if nb.w > 2 and nb.h > 2 then valid[#valid + 1] = nb end
+    end
+    local n = #valid
+    if n == 0 then return nil end
+    local segs = {}
+    local steps = 20
+    local half_steps = 10
+    local pi = math.pi
+    local cos, sin = math.cos, math.sin
+    local function P(x, y) return { x = floor(x + 0.5), y = floor(y + 0.5) } end
+    for i, nb in ipairs(valid) do
+        local eff_y0, eff_y1 = getEffectiveBoxY(a, nb.y, nb.y + nb.h, scale)
+        local eff_h = max(1, eff_y1 - eff_y0)
+        local pad_x = max(4, min(12, eff_h * 0.20))
+        -- Real Kobo data: CREngine line boxes touch with 0px gap (line_spacing is already inside
+        -- eff_h). Keep wrapped pieces 1px INSIDE [eff_y0..eff_y1] so consecutive lines NEVER collide!
+        local y0 = eff_y0 + 1
+        local y1 = max(y0 + 8, eff_y1 - 1)
+        local cy = (y0 + y1) * 0.5
+        local ry = (y1 - y0) * 0.5
+        local x0 = nb.x - pad_x
+        local x1 = nb.x + nb.w + pad_x
+        local open_l = (i > 1) or (starts_here == false)
+        local open_r = (i < n) or (ends_here == false)
+        if not open_l and not open_r then
+            local cx = (x0 + x1) * 0.5
+            local rx = (x1 - x0) * 0.5
+            local loop = {}
+            for k = 0, steps do
+                local ang = (k / steps) * pi * 2
+                loop[#loop + 1] = P(cx + rx * cos(ang), cy + ry * sin(ang))
+            end
+            segs[#segs + 1] = loop
+        elseif open_l and open_r then
+            segs[#segs + 1] = { P(x0, y0), P(x1, y0) }
+            segs[#segs + 1] = { P(x0, y1), P(x1, y1) }
+        else
+            local rc = min(ry, (x1 - x0) * 0.5)
+            local loop = {}
+            if not open_l then
+                -- Left cap, open right: top edge -> left half-ellipse -> bottom edge
+                local ccx = x0 + rc
+                loop[#loop + 1] = P(x1, y0)
+                for k = 0, half_steps do
+                    local ang = -pi * 0.5 - (k / half_steps) * pi
+                    loop[#loop + 1] = P(ccx + rc * cos(ang), cy + ry * sin(ang))
+                end
+                loop[#loop + 1] = P(x1, y1)
+            else
+                -- Open left, right cap: top edge -> right half-ellipse -> bottom edge
+                local ccx = x1 - rc
+                loop[#loop + 1] = P(x0, y0)
+                for k = 0, half_steps do
+                    local ang = -pi * 0.5 + (k / half_steps) * pi
+                    loop[#loop + 1] = P(ccx + rc * cos(ang), cy + ry * sin(ang))
+                end
+                loop[#loop + 1] = P(x0, y1)
+            end
+            segs[#segs + 1] = loop
         end
     end
     if #segs == 0 then return nil end
@@ -1148,7 +1343,7 @@ end
 --- Resolve a stroke's points and width for the CURRENT EPUB or PDF layout on `page`.
 -- @param layout_key Optional precomputed ReflowAnchor.getLayoutKey(ui)
 -- @param skip_page_check Optional boolean true when caller already verified isStrokeOnPage
-function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip_page_check)
+local function resolveStrokeImpl(ui, stroke, page, view_key, layout_key, skip_page_check)
     if not (ui and ui.document and stroke) then
         return stroke, "native"
     end
@@ -1220,10 +1415,11 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
 
     local doc = ui.document
     local cur_fs = getFontSize(ui)
-    local cur_box = getBoxForXPointers(doc, a.xp0, a.xp1, a.seg)
+    local cur_box, cur_boxes = getBoxForXPointers(doc, a.xp0, a.xp1, a.seg)
 
-    -- Cross-page span continuation: start word is on an earlier page, visible portion is on THIS page!
-    if not cur_box and a.kind == "span" and (a.end_xp1 or a.end_xp0) then
+    -- Cross-page continuation for BOTH `span` (underlines/highlighters) AND `word_span` (multi-word circles):
+    -- Start word is on an earlier page, visible portion is on THIS page!
+    if not cur_box and (a.kind == "span" or a.kind == "word_span") and (a.end_xp1 or a.end_xp0) then
         local end_xp = a.end_xp1 or a.end_xp0
         local _, multi_boxes = getBoxForXPointers(doc, a.xp0, end_xp, 1)
         if (not multi_boxes or #multi_boxes == 0) and doc.getXPointer then
@@ -1236,7 +1432,10 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
         if multi_boxes and #multi_boxes >= 1 then
             local scale = computeScale(a, multi_boxes[1], cur_fs)
             local scaled_width = computeScaledWidth(stroke.width, a, multi_boxes[1], cur_fs, scale)
-            local res = buildWrappedSpanResult(stroke, a, page, multi_boxes, scale, scaled_width)
+            local end_visible = getBoxForXPointers(doc, a.end_xp0 or end_xp, a.end_xp1 or end_xp, a.end_seg) ~= nil
+            local res = (a.kind == "word_span")
+                and buildWrappedEnclosureResult(stroke, a, page, multi_boxes, scale, scaled_width, false, end_visible)
+                or buildWrappedSpanResult(stroke, a, page, multi_boxes, scale, scaled_width)
             if res then
                 stroke._reflow_key = view_key
                 stroke._reflow_resolved = res
@@ -1263,7 +1462,7 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
     if rot_same and dx_check < 1.5 and dy_check < 1.5 and dw_check < 1.5 and dh_check < 1.5 and abs(scale - 1.0) < 0.03 then
         local span_same = true
         if (a.kind == "span" or a.kind == "word_span") and a.end_xp0 and a.end_xp1 then
-            local end_box = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
+            local end_box, end_boxes = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
             if not end_box then
                 span_same = false
             else
@@ -1285,8 +1484,11 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
 
     -- CASE 1: Dual-anchor horizontal span (underline / strikethrough / highlighter)
     if a.kind == "span" and a.end_xp0 and a.end_xp1 then
-        local end_box = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
-        local same_line = end_box
+        local end_box, end_boxes = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
+        -- If EITHER start word or end word hyphenated/split across 2 lines (e.g. "şive-" / "siydi"),
+        -- NEVER treat as single-line — route to wrapped multi-line builder so the 2nd line piece is included!
+        local word_split = (cur_boxes and #cur_boxes > 1) or (end_boxes and #end_boxes > 1)
+        local same_line = (not word_split) and end_box
             and abs((end_box.y + end_box.h * 0.5) - (cur_box.y + cur_box.h * 0.5)) <= max(cur_box.h, end_box.h) * 0.75
             and (end_box.x + end_box.w) > cur_box.x + 2
         if same_line then
@@ -1296,11 +1498,94 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
             local c1_y = max(cur_box.y + cur_box.h, end_box.y + end_box.h)
             local o0_x = a.orig_x or c0_x
             local o1_x = a.orig_end_x or (o0_x + max(1, a.orig_w or (c1_x - c0_x)))
+            local is_hl = (stroke.tool == "highlighter" or stroke.tool == "accent")
+            local new_pts = {}
+            local line_meta = nil
+            if is_hl or a.below then
+                line_meta = { { box_y = c0_y, h = max(1, c1_y - c0_y), hl = is_hl } }
+                -- v2.87 unified rule: single-line transformed underlines/highlighters use the
+                -- EXACT same [c0_x..c1_x] + computeSpanLineY rule as wrapped spans, eliminating
+                -- margin overshoot and edge gaps when pieces merge onto one line!
+                local line_box = { x = c0_x, y = c0_y, w = max(1, c1_x - c0_x), h = max(1, c1_y - c0_y) }
+                local target_y = computeSpanLineY(line_box, a, scale, is_hl)
+                new_pts = {
+                    { x = floor(c0_x + 0.5), y = target_y },
+                    { x = floor(c1_x + 0.5), y = target_y },
+                }
+            else
+                for i, p in ipairs(stroke.points) do
+                    new_pts[i] = {
+                        x = floor(mapCoordPiecewise(p.x, o0_x, o1_x, c0_x, c1_x, scale) + 0.5),
+                        y = floor(mapCoordPiecewise(p.y, o0_y, o1_y, c0_y, c1_y, scale) + 0.5),
+                    }
+                end
+            end
+            local res = {
+                page = page,
+                tool = stroke.tool,
+                pen_style = stroke.pen_style,
+                width = scaled_width,
+                color = stroke.color,
+                color_name = stroke.color_name,
+                alpha = stroke.alpha,
+                datetime = stroke.datetime,
+                points = new_pts,
+                _line_meta = line_meta,
+                _source_stroke = stroke,
+            }
+            stroke._reflow_key = view_key
+            stroke._reflow_resolved = res
+            stroke._reflow_status = "transformed"
+            return res, "transformed"
+        else
+            -- Wrapped onto multiple lines (or across page boundary): draw one continuous line per wrapped line!
+            local _, multi_boxes = getBoxForXPointers(doc, a.xp0, a.end_xp1 or a.end_xp0, 1)
+            -- Real Kobo data: if this stroke started on the 2nd half of a hyphenated word (`seg > 1`),
+            -- strip any line box ABOVE `cur_box` so it never spills backwards onto the previous line!
+            if multi_boxes and #multi_boxes > 1 and (a.seg or 1) > 1 and cur_box then
+                local trimmed = {}
+                for _, mb in ipairs(multi_boxes) do
+                    if (mb.y + mb.h * 0.5) >= cur_box.y then
+                        trimmed[#trimmed + 1] = mb
+                    end
+                end
+                if #trimmed > 0 then multi_boxes = trimmed end
+            end
+            if not multi_boxes or #multi_boxes == 0 then
+                multi_boxes = { cur_box }
+            end
+            local res = buildWrappedSpanResult(stroke, a, page, multi_boxes, scale, scaled_width)
+            if res then
+                stroke._reflow_key = view_key
+                stroke._reflow_resolved = res
+                stroke._reflow_status = "transformed"
+                return res, "transformed"
+            end
+        end
+    end
+
+    -- CASE 1B: Multi-word enclosure (`word_span`: circle/box wrapping 2+ words on the same line)
+    if a.kind == "word_span" and a.end_xp0 and a.end_xp1 then
+        local end_box, end_boxes = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
+        -- CRITICAL: If start OR end word hyphenates across 2 lines (e.g. "şive-" / "siydi,"),
+        -- treat as multi-line so BOTH line pieces get cleanly enclosed!
+        local word_split = (cur_boxes and #cur_boxes > 1) or (end_boxes and #end_boxes > 1)
+        local same_line = (not word_split) and end_box
+            and abs((end_box.y + end_box.h * 0.5) - (cur_box.y + cur_box.h * 0.5)) <= max(cur_box.h, end_box.h) * 0.75
+            and (end_box.x + end_box.w) > cur_box.x + 2
+        if same_line then
+            local c0_x = cur_box.x
+            local c1_x = end_box.x + end_box.w
+            local raw_c0_y = min(cur_box.y, end_box.y)
+            local raw_c1_y = max(cur_box.y + cur_box.h, end_box.y + end_box.h)
+            local c0_y, c1_y = getEffectiveBoxY(a, raw_c0_y, raw_c1_y, scale)
+            local o0_x = a.orig_x or c0_x
+            local o1_x = a.orig_end_x or (o0_x + max(1, a.orig_w or (c1_x - c0_x)))
             local new_pts = {}
             for i, p in ipairs(stroke.points) do
                 new_pts[i] = {
                     x = floor(mapCoordPiecewise(p.x, o0_x, o1_x, c0_x, c1_x, scale) + 0.5),
-                    y = floor(mapCoordPiecewise(p.y, o0_y, o1_y, c0_y, c1_y, scale) + 0.5),
+                    y = floor(mapEnclosingY(p.y, o0_y, o1_y, c0_y, c1_y, scale) + 0.5),
                 }
             end
             local res = {
@@ -1320,12 +1605,13 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
             stroke._reflow_status = "transformed"
             return res, "transformed"
         else
-            -- Wrapped onto multiple lines (or across page boundary): draw one continuous line per wrapped line!
+            -- Words wrapped onto 2+ lines (or across page boundary) after font-family/size change:
+            -- NEVER collapse a 3-word circle onto 1 word! Wrap each visible line segment cleanly!
             local _, multi_boxes = getBoxForXPointers(doc, a.xp0, a.end_xp1 or a.end_xp0, 1)
             if not multi_boxes or #multi_boxes == 0 then
                 multi_boxes = { cur_box }
             end
-            local res = buildWrappedSpanResult(stroke, a, page, multi_boxes, scale, scaled_width)
+            local res = buildWrappedEnclosureResult(stroke, a, page, multi_boxes, scale, scaled_width, true, end_box ~= nil)
             if res then
                 stroke._reflow_key = view_key
                 stroke._reflow_resolved = res
@@ -1333,46 +1619,6 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
                 return res, "transformed"
             end
         end
-    end
-
-    -- CASE 1B: Multi-word enclosure (`word_span`: circle/box wrapping 2+ words on the same line)
-    if a.kind == "word_span" and a.end_xp0 and a.end_xp1 then
-        local end_box = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
-        local same_line = end_box
-            and abs((end_box.y + end_box.h * 0.5) - (cur_box.y + cur_box.h * 0.5)) <= max(cur_box.h, end_box.h) * 0.75
-            and (end_box.x + end_box.w) > cur_box.x + 2
-        if same_line then
-            local c0_x = cur_box.x
-            local c1_x = end_box.x + end_box.w
-            local c0_y = min(cur_box.y, end_box.y)
-            local c1_y = max(cur_box.y + cur_box.h, end_box.y + end_box.h)
-            local o0_x = a.orig_x or c0_x
-            local o1_x = a.orig_end_x or (o0_x + max(1, a.orig_w or (c1_x - c0_x)))
-            local new_pts = {}
-            for i, p in ipairs(stroke.points) do
-                new_pts[i] = {
-                    x = floor(mapCoordPiecewise(p.x, o0_x, o1_x, c0_x, c1_x, scale) + 0.5),
-                    y = floor(mapCoordPiecewise(p.y, o0_y, o1_y, c0_y, c1_y, scale) + 0.5),
-                }
-            end
-            local res = {
-                page = page,
-                tool = stroke.tool,
-                pen_style = stroke.pen_style,
-                width = scaled_width,
-                color = stroke.color,
-                color_name = stroke.color_name,
-                alpha = stroke.alpha,
-                datetime = stroke.datetime,
-                points = new_pts,
-                _source_stroke = stroke,
-            }
-            stroke._reflow_key = view_key
-            stroke._reflow_resolved = res
-            stroke._reflow_status = "transformed"
-            return res, "transformed"
-        end
-        -- If the 2 words split across lines, fall through to CASE 3 centered on first word
     end
 
     -- CASE 2: Margin note — tracks word Y center, stays cleanly in its margin as one rigid group
@@ -1441,10 +1687,11 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
 
     local new_pts = {}
     if use_piecewise then
+        local ec0_y, ec1_y = getEffectiveBoxY(a, c0_y, c1_y, scale)
         for i, p in ipairs(stroke.points) do
             new_pts[i] = {
                 x = floor(mapCoordPiecewise(p.x, o0_x, o1_x, c0_x, c1_x, scale) + 0.5),
-                y = floor(mapCoordPiecewise(p.y, o0_y, o1_y, c0_y, c1_y, scale) + 0.5),
+                y = floor(mapEnclosingY(p.y, o0_y, o1_y, ec0_y, ec1_y, scale) + 0.5),
             }
         end
     else
@@ -1476,6 +1723,250 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
     stroke._reflow_resolved = res
     stroke._reflow_status = "transformed"
     return res, "transformed"
+end
+
+-- ============================================================================
+-- v2.87 EPUB Tracking Report (opt-in debug log)
+-- Writes what the engine SAW (word boxes) and what it DREW for every stroke after a
+-- layout change, so font-change bugs can be fixed from real data instead of guesses.
+-- ============================================================================
+local DBG = { enabled = false, path = nil, max_bytes = 1024 * 1024, last_header = nil }
+
+function ReflowAnchor.setDebug(enabled, path)
+    DBG.enabled = (enabled == true) and path ~= nil
+    DBG.path = path
+    DBG.last_header = nil
+end
+
+function ReflowAnchor.isDebugEnabled()
+    return DBG.enabled
+end
+
+local function dbgWrite(line)
+    if not (DBG.enabled and DBG.path) then return end
+    local f = io.open(DBG.path, "a")
+    if not f then return end
+    local sz = f:seek("end")
+    if sz and sz > DBG.max_bytes then
+        f:close()
+        local old = DBG.path .. ".old"
+        pcall(os.remove, old)
+        pcall(os.rename, DBG.path, old)
+        f = io.open(DBG.path, "a")
+        if not f then return end
+    end
+    f:write(line, "\n")
+    f:close()
+end
+
+local function fmtBox(b)
+    if not b then return "-" end
+    return string.format("%d,%d %dx%d", floor(b.x or 0), floor(b.y or 0), floor(b.w or 0), floor(b.h or 0))
+end
+
+local function fmtNum(v)
+    if v == nil then return "-" end
+    return string.format("%.1f", v)
+end
+
+local function logResolve(ui, stroke, page, res, status, layout_key)
+    local doc = ui.document
+    local a = stroke.anchor
+    local header = tostring(layout_key or "")
+    if DBG.last_header ~= header then
+        DBG.last_header = header
+        local cfg = doc and doc.configurable or {}
+        dbgWrite(string.format("\n=== %s | font=%s size=%s line_spacing=%s screen=%dx%d rot=%s page=%s",
+            os.date("%Y-%m-%d %H:%M:%S"), tostring(cfg.font_face or (ui.font and ui.font.font_face) or "?"),
+            tostring(getFontSize(ui) or "?"), tostring(cfg.line_spacing or "?"),
+            Screen:getWidth(), Screen:getHeight(), tostring(Screen:getRotationMode()), tostring(page)))
+    end
+    local parts = {}
+    parts[#parts + 1] = string.format("#%s kind=%s tool=%s status=%s below=%s enc=%s",
+        tostring(stroke.datetime or "?"), tostring(a.kind), tostring(stroke.tool),
+        tostring(status), tostring(a.below), tostring(a.enclosing))
+    parts[#parts + 1] = string.format(" orig: x=%s end_x=%s box_y=%s h=%s fs=%s",
+        fmtNum(a.orig_x), fmtNum(a.orig_end_x), fmtNum(a.orig_box_y), fmtNum(a.orig_h), tostring(a.orig_font_size))
+    local sb = computeBbox(stroke.points or {})
+    if sb then
+        parts[#parts + 1] = string.format(" stroke=%d,%d-%d,%d n=%d", floor(sb.x0), floor(sb.y0), floor(sb.x1), floor(sb.y1), #stroke.points)
+    end
+    if a.xp0 and a.xp1 and doc then
+        local b0, bs0 = getBoxForXPointers(doc, a.xp0, a.xp1, a.seg)
+        parts[#parts + 1] = string.format(" | cur start=%s(%d)", fmtBox(b0), bs0 and #bs0 or 0)
+        if a.end_xp0 and a.end_xp1 then
+            local b1, bs1 = getBoxForXPointers(doc, a.end_xp0, a.end_xp1, a.end_seg)
+            parts[#parts + 1] = string.format(" end=%s(%d)", fmtBox(b1), bs1 and #bs1 or 0)
+            local _, lines = getBoxForXPointers(doc, a.xp0, a.end_xp1, 1)
+            if lines then
+                local ls = {}
+                for i, lb in ipairs(lines) do ls[i] = fmtBox(lb) end
+                parts[#parts + 1] = " lines=[" .. table.concat(ls, "; ") .. "]"
+            end
+        end
+    end
+    if res then
+        local segs = res.extra_segments or { res.points }
+        local ss = {}
+        for i, sp in ipairs(segs) do
+            local bb = computeBbox(sp or {})
+            if bb then
+                ss[#ss + 1] = string.format("%d:%d,%d-%d,%d", i, floor(bb.x0), floor(bb.y0), floor(bb.x1), floor(bb.y1))
+            end
+        end
+        parts[#parts + 1] = string.format(" | out w=%s segs={%s}", tostring(res.width), table.concat(ss, " "))
+    end
+    dbgWrite(table.concat(parts))
+end
+
+--- Resolve a stroke's points and width for the CURRENT EPUB or PDF layout on `page`.
+-- @param layout_key Optional precomputed ReflowAnchor.getLayoutKey(ui)
+-- @param skip_page_check Optional boolean true when caller already verified isStrokeOnPage
+function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip_page_check)
+    if not DBG.enabled then
+        return resolveStrokeImpl(ui, stroke, page, view_key, layout_key, skip_page_check)
+    end
+    local was_cached = stroke and stroke._reflow_key == view_key and stroke._reflow_resolved ~= nil
+    local res, status = resolveStrokeImpl(ui, stroke, page, view_key, layout_key, skip_page_check)
+    if not was_cached and stroke and stroke.anchor and ui and ui.rolling then
+        pcall(logResolve, ui, stroke, page, res, status, layout_key)
+    end
+    return res, status
+end
+
+-- ============================================================================
+-- v2.87 Final line-harmonizing pass ("son rötuş")
+-- After every stroke on the page is resolved, underlines / highlighters of the SAME tool
+-- and colour that now sit on the SAME visual line are:
+--   1. snapped to ONE common height (0px step between pieces), and
+--   2. bridged across the small word-space gap between them, but ONLY when they were
+--      drawn as one continuous mark originally (e.g. an underline drawn in 2 moves across
+--      a line break, which now lands on one line after a font change).
+-- Idempotent: running it again on cached results changes nothing.
+-- ============================================================================
+local function bridgeAllowed(sa, sb)
+    local a, b = sa and sa.anchor, sb and sb.anchor
+    if not (a and b) then return false, false end
+    local oh = max(1, min(a.orig_h or 20, b.orig_h or 20))
+    local ay = a.orig_box_y or a.orig_y or 0
+    local by = b.orig_box_y or b.orig_y or 0
+    if abs(ay - by) > oh * 0.5 then
+        -- Originally on DIFFERENT lines and now touching on one line = one continuous mark
+        return true, true
+    end
+    -- Originally on the same line: bridge only if they already (almost) touched
+    local ab, bb = computeBbox(sa.points or {}), computeBbox(sb.points or {})
+    if not (ab and bb) then return false, false end
+    local og
+    if ab.x1 <= bb.x0 then
+        og = bb.x0 - ab.x1
+    elseif bb.x1 <= ab.x0 then
+        og = ab.x0 - bb.x1
+    else
+        og = 0
+    end
+    return og <= max(6, oh * 0.8), false
+end
+
+function ReflowAnchor.harmonize(list)
+    if not list or #list < 2 then return list end
+    local huge = math.huge
+    local items = {}
+    for _, res in ipairs(list) do
+        local src = res._source_stroke
+        local meta = res._line_meta
+        if src and meta and src.anchor and src.anchor.kind == "span" then
+            local segs = res.extra_segments or { res.points }
+            for si, seg in ipairs(segs) do
+                local m = meta[si]
+                if m and seg and #seg >= 2 then
+                    local x0, x1 = huge, -huge
+                    for _, p in ipairs(seg) do
+                        if p.x < x0 then x0 = p.x end
+                        if p.x > x1 then x1 = p.x end
+                    end
+                    items[#items + 1] = {
+                        res = res, seg = seg, m = m, x0 = x0, x1 = x1,
+                        cy = m.box_y + m.h * 0.5,
+                        key = tostring(res.tool) .. "|" .. tostring(res.color_name or res.color) .. "|" .. tostring(m.hl),
+                    }
+                end
+            end
+        end
+    end
+    if #items < 2 then return list end
+    table.sort(items, function(p, q)
+        if p.key ~= q.key then return p.key < q.key end
+        if p.cy ~= q.cy then return p.cy < q.cy end
+        return p.x0 < q.x0
+    end)
+    local groups, cur = {}, nil
+    for _, it in ipairs(items) do
+        if cur and cur.key == it.key and abs(it.cy - cur.cy) <= min(cur.h, it.m.h) * 0.5 then
+            cur.items[#cur.items + 1] = it
+        else
+            cur = { key = it.key, cy = it.cy, h = it.m.h, items = { it } }
+            groups[#groups + 1] = cur
+        end
+    end
+    local snapped, bridged = 0, 0
+    for _, g in ipairs(groups) do
+        if #g.items >= 2 then
+            -- 1. One common height (median)
+            local ys = {}
+            for i, it in ipairs(g.items) do ys[i] = it.seg[1].y end
+            table.sort(ys)
+            local ty = ys[floor((#ys + 1) * 0.5)]
+            local snap_tol = max(3, g.h * 0.35)
+            for _, it in ipairs(g.items) do
+                local y = it.seg[1].y
+                if y ~= ty and abs(y - ty) <= snap_tol then
+                    for _, p in ipairs(it.seg) do p.y = ty end
+                    snapped = snapped + 1
+                end
+            end
+            -- 2. Bridge the word-space gap (or trim hyphenation overlap!) between consecutive pieces
+            table.sort(g.items, function(p, q) return p.x0 < q.x0 end)
+            for i = 2, #g.items do
+                local A, B = g.items[i - 1], g.items[i]
+                local gap = B.x0 - A.x1
+                if A.res ~= B.res and A.seg[1].y == B.seg[1].y then
+                    if gap < 0 then
+                        -- Trim overlapping portion on same line (e.g. hyphenated word shared by 2 strokes)
+                        -- so highlighters never double-darken!
+                        local pi_, px = 1, huge
+                        for k, p in ipairs(B.seg) do
+                            if p.x < px then px = p.x; pi_ = k end
+                        end
+                        if B.x1 > A.x1 then
+                            B.seg[pi_].x = A.x1
+                            B.x0 = A.x1
+                        else
+                            -- B is fully covered by A: collapse to A.x1
+                            for _, p in ipairs(B.seg) do p.x = A.x1 end
+                            B.x0, B.x1 = A.x1, A.x1
+                        end
+                    elseif gap > 0 then
+                        local ok_bridge, was_diff_line = bridgeAllowed(A.res._source_stroke, B.res._source_stroke)
+                        local max_bridge = was_diff_line and max(12, g.h * 1.6) or max(6, g.h * 0.8)
+                        if ok_bridge and gap <= max_bridge then
+                            local pi_, px = 1, -huge
+                            for k, p in ipairs(A.seg) do
+                                if p.x > px then px = p.x; pi_ = k end
+                            end
+                            A.seg[pi_].x = B.x0
+                            A.x1 = B.x0
+                            bridged = bridged + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if DBG.enabled and (snapped > 0 or bridged > 0) then
+        dbgWrite(string.format("  harmonize: snapped=%d bridged=%d", snapped, bridged))
+    end
+    return list
 end
 
 return ReflowAnchor

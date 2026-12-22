@@ -439,3 +439,30 @@ msgstr "تعذر التحقق من التحديثات:"
 
 msgid "KOPencil is up to date!"
 msgstr "KOPencil محدّث لآخر إصدار!"
+
+msgid "EPUB tracking report"
+msgstr "تقرير تتبع EPUB"
+
+msgid "Log font-change tracking to kopencil_reflow_report.txt."
+msgstr "يسجل تتبع الخطوط عند تغيير الخط في الملف kopencil_reflow_report.txt."
+
+msgid "Straight"
+msgstr "مستقيم"
+
+msgid "Straight highlighter lines"
+msgstr "خطوط مستقيمة للتمييز"
+
+msgid "Automatically draw highlighter strokes as straight lines."
+msgstr "يرسم خطوط قلم التمييز تلقائياً كخطوط مستقيمة."
+
+msgid "Straight line"
+msgstr "خط مستقيم"
+
+msgid "Auto straight line"
+msgstr "خط مستقيم تلقائي"
+
+msgid "Stylus signal report"
+msgstr "تقرير إشارة القلم"
+
+msgid "Log touch & stylus signals to kopencil_input_report.txt."
+msgstr "تسجيل إشارات اللمس والقلم في kopencil_input_report.txt."

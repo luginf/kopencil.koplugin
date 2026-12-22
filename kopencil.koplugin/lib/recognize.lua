@@ -85,8 +85,18 @@ local function makeLinePoints(x0, y0, x1, y1)
     return out
 end
 
--- Build clean rectangle points
+-- Build clean rectangle or square points (snaps near-squares to exact squares!)
 local function makeRectPoints(x0, y0, x1, y1)
+    local bw, bh = x1 - x0, y1 - y0
+    if abs(bw - bh) <= max(bw, bh) * 0.18 then
+        local side = floor((bw + bh) * 0.5 + 0.5)
+        local cx = (x0 + x1) * 0.5
+        local cy = (y0 + y1) * 0.5
+        x0 = floor(cx - side * 0.5 + 0.5)
+        y0 = floor(cy - side * 0.5 + 0.5)
+        x1 = x0 + side
+        y1 = y0 + side
+    end
     local out = {}
     local corners = {
         { x = x0, y = y0 },
@@ -104,10 +114,33 @@ local function makeRectPoints(x0, y0, x1, y1)
     return out
 end
 
+-- Build clean closed triangle points
+local function makeTrianglePoints(v1, v2, v3)
+    local out = {}
+    local verts = { v1, v2, v3, v1 }
+    for c = 1, 3 do
+        local seg = makeLinePoints(verts[c].x, verts[c].y, verts[c + 1].x, verts[c + 1].y)
+        for i = (c == 1 and 1 or 2), #seg do
+            out[#out + 1] = seg[i]
+        end
+    end
+    return out
+end
+
+-- Distance from point (px, py) to segment (ax, ay)-(bx, by)
+local function distPointToSeg(px, py, ax, ay, bx, by)
+    local vx, vy = bx - ax, by - ay
+    local l2 = vx * vx + vy * vy
+    if l2 <= 1e-6 then return dist(px, py, ax, ay) end
+    local t = ((px - ax) * vx + (py - ay) * vy) / l2
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
+    return dist(px, py, ax + vx * t, ay + vy * t)
+end
+
 -- Build clean ellipse / circle points
 local function makeEllipsePoints(cx, cy, rx, ry)
     -- If almost circular, snap to exact circle
-    if abs(rx - ry) <= max(rx, ry) * 0.15 then
+    if abs(rx - ry) <= max(rx, ry) * 0.18 then
         local r = (rx + ry) * 0.5
         rx, ry = r, r
     end
@@ -158,9 +191,9 @@ function Recognize.detect(pts)
         end
     end
 
-    -- 2. CLOSED SHAPE checks (start and end meet within 28% of diagonal)
-    local closed_gap = max(28, diag * 0.28)
-    if chord <= closed_gap and bw >= 22 and bh >= 22 and L >= 2 * (bw + bh) * 0.65 then
+    -- 2. CLOSED SHAPE checks (start and end meet within 36% of diagonal — natural hand tolerance!)
+    local closed_gap = max(36, diag * 0.36)
+    if chord <= closed_gap and bw >= 22 and bh >= 22 and L >= 2 * (bw + bh) * 0.58 then
         local cx = (x0 + x1) * 0.5
         local cy = (y0 + y1) * 0.5
         local rx = bw * 0.5
@@ -179,17 +212,53 @@ function Recognize.detect(pts)
         end
         local mean_rad_err = rad_err_sum / #pts
 
-        -- 2b. RECTANGLE check: measure average distance to bounding box edges
+        -- 2b. RECTANGLE / SQUARE check: measure average distance to bounding box edges
         local rect_err_sum = 0
         for i = 1, #pts do
             rect_err_sum = rect_err_sum + distToRectEdge(pts[i].x, pts[i].y, x0, y0, x1, y1)
         end
         local mean_rect_err = (rect_err_sum / #pts) / max(1, min(bw, bh))
 
-        if mean_rad_err < 0.16 and rad_err_max < 0.36 and mean_rad_err < mean_rect_err * 1.15 then
+        -- 2c. TRIANGLE check: find 3 extreme vertices (v1 farthest from center, v2 farthest from v1, v3 farthest from v1-v2)
+        local v1, d1 = pts[1], -1
+        for i = 1, #pts do
+            local d = dist(pts[i].x, pts[i].y, cx, cy)
+            if d > d1 then d1 = d; v1 = pts[i] end
+        end
+        local v2, d2 = pts[1], -1
+        for i = 1, #pts do
+            local d = dist(pts[i].x, pts[i].y, v1.x, v1.y)
+            if d > d2 then d2 = d; v2 = pts[i] end
+        end
+        local v3, d3 = pts[1], -1
+        for i = 1, #pts do
+            local d = distPointToSeg(pts[i].x, pts[i].y, v1.x, v1.y, v2.x, v2.y)
+            if d > d3 then d3 = d; v3 = pts[i] end
+        end
+        local tri_err = math.huge
+        if d2 >= diag * 0.45 and d3 >= min(bw, bh) * 0.35 then
+            local tsum = 0
+            for i = 1, #pts do
+                local p = pts[i]
+                local e1 = distPointToSeg(p.x, p.y, v1.x, v1.y, v2.x, v2.y)
+                local e2 = distPointToSeg(p.x, p.y, v2.x, v2.y, v3.x, v3.y)
+                local e3 = distPointToSeg(p.x, p.y, v3.x, v3.y, v1.x, v1.y)
+                tsum = tsum + min(e1, min(e2, e3))
+            end
+            tri_err = (tsum / #pts) / max(1, min(bw, bh))
+        end
+
+        if tri_err < 0.11 and tri_err < mean_rect_err * 0.85 and tri_err < mean_rad_err * 0.85 then
+            return makeTrianglePoints(
+                { x = floor(v1.x + 0.5), y = floor(v1.y + 0.5) },
+                { x = floor(v2.x + 0.5), y = floor(v2.y + 0.5) },
+                { x = floor(v3.x + 0.5), y = floor(v3.y + 0.5) }
+            ), "triangle"
+        end
+        if mean_rad_err < 0.22 and rad_err_max < 0.48 and mean_rad_err < mean_rect_err * 1.15 then
             return makeEllipsePoints(cx, cy, rx, ry), "ellipse"
         end
-        if mean_rect_err < 0.11 then
+        if mean_rect_err < 0.16 then
             return makeRectPoints(floor(x0 + 0.5), floor(y0 + 0.5), floor(x1 + 0.5), floor(y1 + 0.5)), "rect"
         end
     end

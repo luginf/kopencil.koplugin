@@ -285,8 +285,8 @@ function Pencil:init()
         logger.info("Pencil: doc_settings not ready in init, will load in onReaderReady")
     end
 
-    -- Check if plugin is enabled globally (or quick trigger active) and auto-setup
-    if self:isEnabled() or self.quick_trigger_enabled then
+    -- Check if plugin is enabled globally and auto-setup
+    if self:isEnabled() then
         self:setupPenInput()
     end
 
@@ -409,9 +409,96 @@ function Pencil:onPencilShowToolbar()
     return true
 end
 
+-- Install a transparent, zero-core-file-edit NDK MotionEvent proxy on Android so that
+-- BOTH older and newer KOReader Android APKs expose:
+--   1. Exact hardware tool type per pointer ID (AMotionEvent_getToolType: 2=STYLUS, 4=ERASER, 1=FINGER)
+--   2. Live S-Pen / USI stylus side-button state (AMotionEvent_getButtonState: 32=STYLUS_PRIMARY)
+-- This guarantees: S-Pen draws cleanly, finger/palm NEVER draws, and side-button works!
+function Pencil:installAndroidStylusProxy()
+    if self._android_ndk_proxy_ready then return true end
+    local ok_a, android = pcall(require, "android")
+    local ok_f, ffi = pcall(require, "ffi")
+    local ok_b, bit = pcall(require, "bit")
+    if not (ok_a and ok_f and ok_b and type(android) == "table" and android.lib) then
+        return false
+    end
+
+    self._android_pointer_tool = self._android_pointer_tool or {}
+    self._android_stylus_btn = false
+
+    local real_lib = android._kopencil_real_lib or android.lib
+    -- Ensure NDK AMotionEvent_getToolType & AMotionEvent_getButtonState are declared in FFI
+    local has_tt = pcall(function() return real_lib.AMotionEvent_getToolType end)
+    if not has_tt then
+        pcall(ffi.cdef, "int32_t AMotionEvent_getToolType(const AInputEvent* motion_event, size_t pointer_index);")
+    end
+    local has_btn = pcall(function() return real_lib.AMotionEvent_getButtonState end)
+    if not has_btn then
+        pcall(ffi.cdef, "int32_t AMotionEvent_getButtonState(const AInputEvent* motion_event);")
+    end
+
+    local can_tt = pcall(function() return real_lib.AMotionEvent_getToolType end)
+    local can_btn = pcall(function() return real_lib.AMotionEvent_getButtonState end)
+    if not can_tt then
+        logger.warn("KOPencil: Android NDK AMotionEvent_getToolType unavailable")
+        return false
+    end
+
+    android._kopencil_real_lib = real_lib
+    android._kopencil_plugin = self
+
+    if not android._kopencil_lib_wrapped then
+        local orig_getAction = real_lib.AMotionEvent_getAction
+        local orig_getPointerCount = real_lib.AMotionEvent_getPointerCount
+        local orig_getPointerId = real_lib.AMotionEvent_getPointerId
+        local orig_getToolType = real_lib.AMotionEvent_getToolType
+        local orig_getButtonState = can_btn and real_lib.AMotionEvent_getButtonState or nil
+
+        local proxy = setmetatable({
+            AMotionEvent_getAction = function(motion_event)
+                local p = android._kopencil_plugin
+                if p and motion_event ~= nil then
+                    local ok_cnt, cnt = pcall(orig_getPointerCount, motion_event)
+                    if ok_cnt and cnt then
+                        local n = tonumber(cnt) or 0
+                        local map = p._android_pointer_tool
+                        for i = 0, n - 1 do
+                            local ok_id, pid = pcall(orig_getPointerId, motion_event, i)
+                            local ok_t, tt = pcall(orig_getToolType, motion_event, i)
+                            if ok_id and ok_t and pid ~= nil and tt ~= nil then
+                                map[tonumber(pid)] = tonumber(tt)
+                            end
+                        end
+                    end
+                    if orig_getButtonState then
+                        local ok_bs, bs = pcall(orig_getButtonState, motion_event)
+                        if ok_bs and bs ~= nil then
+                            local b = tonumber(bs) or 0
+                            -- AMOTION_EVENT_BUTTON_STYLUS_PRIMARY (32) | STYLUS_SECONDARY (64) | SECONDARY (2)
+                            p._android_stylus_btn = (bit.band(b, 32) ~= 0)
+                                or (bit.band(b, 64) ~= 0)
+                                or (bit.band(b, 2) ~= 0)
+                        end
+                    end
+                end
+                return orig_getAction(motion_event)
+            end,
+        }, {
+            __index = real_lib,
+        })
+        android.lib = proxy
+        android._kopencil_lib_wrapped = true
+        logger.info("KOPencil: Android NDK stylus/button proxy active (tool_type=true, button_state=", tostring(can_btn), ")")
+    end
+
+    self._android_ndk_proxy_ready = true
+    return true
+end
+
 -- Setup stylus callback for lowest latency pen capture
--- Uses the new Input:registerStylusCallback() API that intercepts stylus events
--- before they reach the gesture detector
+-- Uses the native Input:registerStylusCallback() API (KOReader 2026.07+) OR a safe
+-- runtime Input.handleTouchEv bridge (pre-2026.07 & Android NDK proxy) that intercepts
+-- ONLY genuine stylus/eraser slots (tool=1/2/3) while leaving finger/palm completely untouched.
 function Pencil:setupStylusCallback()
     FingerInput.install(self)
     if self.stylus_callback_registered then return end
@@ -419,44 +506,118 @@ function Pencil:setupStylusCallback()
     local Input = Device.input
     if not Input then return end
     local plugin = self
+    local is_android = (Device.isAndroid and Device:isAndroid()) and true or false
 
-    -- Path A: KOReader 2026.07+ native stylus callback API (zero core file edits needed)
+    -- On Android, attach the transparent NDK proxy so BOTH older and newer KOReader APKs
+    -- distinguish S-Pen/stylus vs finger AND detect the S-Pen side barrel button!
+    if is_android then
+        self:installAndroidStylusProxy()
+        if type(Input.event_map) == "table" then
+            if not Input.event_map[311] then Input.event_map[311] = "StylusPrimary" end
+            if not Input.event_map[312] then Input.event_map[312] = "StylusSecondary" end
+            if not Input.event_map[313] then Input.event_map[313] = "StylusTertiary" end
+            if not Input.event_map[314] then Input.event_map[314] = "Eraser" end
+            if not Input.event_map[331] then Input.event_map[331] = "StylusPrimary" end
+            if not Input.event_map[332] then Input.event_map[332] = "StylusSecondary" end
+        end
+    end
+
+    -- Helper: resolve effective stylus tool (1=pen, 2=eraser, 3=side-button/highlighter, nil=finger)
+    local function resolveSlotStylusTool(slot, active_stylus_slots)
+        local sid = slot.slot or 0
+        local tool = slot.tool
+        if is_android and plugin._android_pointer_tool then
+            local ndk_tt = plugin._android_pointer_tool[sid]
+            if ndk_tt == 2 then -- AMOTION_EVENT_TOOL_TYPE_STYLUS
+                tool = plugin._android_stylus_btn and 3 or 1
+            elseif ndk_tt == 4 then -- AMOTION_EVENT_TOOL_TYPE_ERASER
+                tool = 2
+            elseif ndk_tt == 1 then -- AMOTION_EVENT_TOOL_TYPE_FINGER
+                return nil -- Strictly ignore finger & palm!
+            end
+        end
+        if tool == 1 or tool == 2 or tool == 3 then
+            if is_android and tool == 1 and plugin._android_stylus_btn then
+                tool = 3
+            end
+            return tool
+        end
+        if active_stylus_slots and active_stylus_slots[sid] ~= nil then
+            return active_stylus_slots[sid]
+        end
+        return nil
+    end
+
+    -- Path A: KOReader 2026.07+ native stylus callback API
     if Input.registerStylusCallback then
         Input:registerStylusCallback(function(input, slot)
+            plugin._native_stylus_seen = true
+            if is_android and slot and slot.tool == 1 and plugin._android_stylus_btn then
+                slot.tool = 3
+            end
             return plugin:handleStylusSlot(input, slot)
         end)
         self.stylus_callback_registered = true
+        self._native_callback_registered = true
         self._stylus_runtime_hooked = false
-        logger.info("KOPencil: native stylus callback registered")
-        return
+        logger.info("KOPencil: native stylus callback registered (android=", tostring(is_android), ")")
+        -- On Kobo/Kindle, native callback is sufficient. On Android, also keep Path B armed
+        -- ONLY as a fallback if the APK's input_android.lua doesn't emit ABS_MT_TOOL_TYPE!
+        if not is_android then
+            return
+        end
     end
 
-    -- Path B: Pre-2026.07 KOReader compatibility — safe runtime wrapper around Input.handleTouchEv
-    -- so users NEVER need to overwrite KOReader's frontend/device/input.lua!
+    -- Path B: Pre-2026.07 KOReader compatibility & Android NDK stylus-only bridge
+    -- Intercepts ONLY genuine stylus/eraser slots (tool == 1/2/3 or NDK TOOL_TYPE_STYLUS/ERASER),
+    -- dominates them out of inp.MTSlots BEFORE GestureDetector runs, and NEVER touches finger/palm!
     if type(Input.handleTouchEv) == "function" then
         self._orig_handleTouchEv = Input.handleTouchEv
         local orig_fn = self._orig_handleTouchEv
+        local active_stylus_slots = {}
         Input.handleTouchEv = function(inp, ev)
-            local res = orig_fn(inp, ev)
-            if ev and ev.type == 0 and inp.ev_slots then -- EV_SYN: inspect active stylus slots
-                for _, slot in pairs(inp.ev_slots) do
-                    if type(slot) == "table" and slot.tool and (slot.tool == 1 or slot.tool == 2 or slot.tool == 3) then
-                        pcall(plugin.handleStylusSlot, plugin, inp, slot)
+            if ev and ev.type == 0 and ev.code == 0 and inp.MTSlots and #inp.MTSlots > 0 then
+                -- If native callback already fired on this device, skip Path B to avoid double-handling
+                if not plugin._native_stylus_seen then
+                    local dominated = {}
+                    for i, slot in ipairs(inp.MTSlots) do
+                        if type(slot) == "table" then
+                            local sid = slot.slot or 0
+                            local eff_tool = resolveSlotStylusTool(slot, active_stylus_slots)
+                            if eff_tool then
+                                slot.tool = eff_tool
+                                active_stylus_slots[sid] = eff_tool
+                                local ok, consumed = pcall(plugin.handleStylusSlot, plugin, inp, slot)
+                                if not slot.id or slot.id < 0 then
+                                    active_stylus_slots[sid] = nil
+                                end
+                                if ok and consumed then
+                                    dominated[#dominated + 1] = i
+                                end
+                            end
+                        end
+                    end
+                    for i = #dominated, 1, -1 do
+                        table.remove(inp.MTSlots, dominated[i])
                     end
                 end
             end
-            return res
+            return orig_fn(inp, ev)
         end
         self.stylus_callback_registered = true
         self._stylus_runtime_hooked = true
-        logger.info("KOPencil: runtime stylus compatibility bridge active (no input.lua patch needed)")
+        logger.info("KOPencil: runtime stylus bridge active (android=", tostring(is_android), ")")
     end
 end
 
 -- Transform stylus coordinates based on screen rotation
--- Raw stylus coordinates are in hardware space; framebuffer expects logical (rotated) space
+-- Raw stylus coordinates are in hardware space on Kobo/Kindle;
+-- Android already delivers logical screen coords (may be subpixel floats — round to integer px).
 function Pencil:transformCoordinates(x, y)
     -- Finger contacts follow the touch panel's rotation, like KOReader's gestures.
+    if not self._finger_active and Device.isAndroid and Device:isAndroid() then
+        return math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5)
+    end
     local rotation = self._finger_active and Screen.getTouchRotation
         and Screen:getTouchRotation() or Screen:getRotationMode()
     return PencilGeometry.transformForRotation(x, y, rotation, Screen:getWidth(), Screen:getHeight())
@@ -567,8 +728,26 @@ function Pencil:handleStylusSlot(input, slot)
     -- stylus stream until pen lifts BEFORE isOverlayActive() can let it leak to PopupPanel!
     if self._hold_triggered then
         if not slot.id or slot.id < 0 then
+            local was_qt = self._qt_down
+            local was_held = self._qt_held
+            self:cancelQuickTriggerHold()
             self._hold_triggered = false
             self.pen_down = false
+            if was_qt and not was_held then
+                self._quick_trigger_open_time = time.now()
+                self:showToolbarPanel()
+            end
+        elseif self._qt_down and not self._qt_held and self._qt_down_time then
+            -- Live elapsed check on every stylus event (reliable even when UIManager timers wait!)
+            if time.to_ms(time.now() - self._qt_down_time) >= 850 then
+                self._qt_held = true
+                if self._qt_hold_timer then
+                    UIManager:unschedule(self._qt_hold_timer)
+                    self._qt_hold_timer = nil
+                end
+                self._quick_trigger_open_time = time.now()
+                self:toggleQuickTriggerMode()
+            end
         end
         return true
     end
@@ -576,13 +755,28 @@ function Pencil:handleStylusSlot(input, slot)
     -- Don't capture pen input when a menu or overlay is on top of the reader
     if not slot.from_finger and self:isOverlayActive() then return false end
 
-    -- Check quick-access corner pen icon on initial stylus touch
+    -- Check quick-access corner icon on initial stylus touch:
+    -- Short tap -> open toolbar; Hold ~0.85s -> toggle tool mode (T / ━ for pen, / / ━ for highlighter)!
     if slot.id and slot.id >= 0 and not self.pen_down and (self.quick_trigger_enabled or self.finger_mode) and not self._toolbar_widget then
         local qx, qy = self:transformCoordinates(slot.x or 0, slot.y or 0)
         if self:isPointInQuickTrigger(qx, qy) then
             self._hold_triggered = true
-            self._quick_trigger_open_time = time.now()
-            self:showToolbarPanel()
+            self._qt_down = true
+            self._qt_held = false
+            self._qt_down_time = time.now()
+            if self._qt_hold_timer then
+                UIManager:unschedule(self._qt_hold_timer)
+                self._qt_hold_timer = nil
+            end
+            self._qt_hold_timer = function()
+                self._qt_hold_timer = nil
+                if self._qt_down and not self._qt_held then
+                    self._qt_held = true
+                    self._quick_trigger_open_time = time.now()
+                    self:toggleQuickTriggerMode()
+                end
+            end
+            UIManager:scheduleIn(0.85, self._qt_hold_timer)
             return true
         end
     end
@@ -941,11 +1135,14 @@ function Pencil:teardownStylusCallback()
         Input.handleTouchEv = self._orig_handleTouchEv
         self._orig_handleTouchEv = nil
         self._stylus_runtime_hooked = false
-    elseif Input and Input.unregisterStylusCallback then
+    end
+    if self._native_callback_registered and Input and Input.unregisterStylusCallback then
         Input:unregisterStylusCallback()
+        self._native_callback_registered = false
     end
 
     self.stylus_callback_registered = false
+    self._android_drawing_slot = nil
     self.pen_down = false
     logger.info("KOPencil: stylus callback unregistered")
 end
@@ -1004,6 +1201,9 @@ end
 -- Add a point from raw input and draw it
 function Pencil:addRawPoint(x, y)
     if not self.current_stroke then return end
+    -- v2.88: Once hold-to-straighten snaps a circle/ellipse/rect/triangle/line, freeze points
+    -- until pen-up so slight hand lift NEVER draws a stray chord across the inside of the shape!
+    if self._stroke_straightened then return end
 
     local pts = self.current_stroke.points
     local prev_n = #pts
@@ -1138,7 +1338,7 @@ function Pencil:scheduleStraightenCheck(delay)
     local d = delay or 0.40
     self._straighten_timer = function()
         self._straighten_timer = nil
-        if not (self.pen_down and self.current_stroke and not self._stroke_straightened) then
+        if not ((self.pen_down or (Device.isAndroid and Device:isAndroid())) and self.current_stroke and not self._stroke_straightened) then
             return
         end
         if self._straighten_last_move_time then
@@ -1147,6 +1347,13 @@ function Pencil:scheduleStraightenCheck(delay)
                 self:scheduleStraightenCheck(math.max(0.05, (400 - elapsed_ms) / 1000))
                 return
             end
+        end
+        -- Skip hold-to-straighten timer when auto-straight-line is already active for this tool
+        local auto_straight = (self.current_stroke.tool == TOOL_PEN and self.pen_straight_line)
+            or ((self.current_stroke.tool == TOOL_HIGHLIGHTER or self.current_stroke.tool == TOOL_ACCENT)
+                and self.highlighter_straight_line)
+        if auto_straight then
+            return
         end
         local new_pts, shape_kind = Recognize.detect(self.current_stroke.points)
         if new_pts then
@@ -1162,9 +1369,109 @@ function Pencil:scheduleStraightenCheck(delay)
     UIManager:scheduleIn(d, self._straighten_timer)
 end
 
+-- v2.88: Automatically straighten strokes for Pen (when Straight Line mode is ON)
+-- and Highlighter/Accent (when Straight Highlighter setting is ON, default ON).
+-- Returns true + union bbox if snapped so raw-input live ink can be cleanly repainted!
+function Pencil:applyAutoStraightLine(stroke)
+    if not stroke or not stroke.points or #stroke.points < 2 then
+        return false, nil
+    end
+    local is_hl = (stroke.tool == TOOL_HIGHLIGHTER or stroke.tool == TOOL_ACCENT)
+    local should_snap = (stroke.tool == TOOL_PEN and self.pen_straight_line)
+        or (is_hl and self.highlighter_straight_line)
+    if not should_snap then
+        return false, nil
+    end
+    local pts = stroke.points
+    local p1, p2 = pts[1], pts[#pts]
+    local dx = p2.x - p1.x
+    local dy = p2.y - p1.y
+    local dist = math.sqrt(dx * dx + dy * dy)
+    -- Compute old stroke bbox & path length before replacing points
+    local ox0, oy0, ox1, oy1 = p1.x, p1.y, p1.x, p1.y
+    local path_len = 0
+    for i = 2, #pts do
+        local prev, p = pts[i - 1], pts[i]
+        if p.x < ox0 then ox0 = p.x end
+        if p.y < oy0 then oy0 = p.y end
+        if p.x > ox1 then ox1 = p.x end
+        if p.y > oy1 then oy1 = p.y end
+        local ddx, ddy = p.x - prev.x, p.y - prev.y
+        path_len = path_len + math.sqrt(ddx * ddx + ddy * ddy)
+    end
+    local bw, bh = ox1 - ox0, oy1 - oy0
+    -- v2.88 Smart Capsule: in Pen Straight Line mode, if the user draws a closed loop around
+    -- a word or long sentence, snap it into a crisp stadium/pill capsule (ruler-straight top &
+    -- bottom lines + smooth semicircular rounded caps at both ends)!
+    if stroke.tool == TOOL_PEN and bw >= 24 and bh >= 16
+            and path_len >= (bw + bh) * 1.55
+            and dist <= math.max(bw, bh) * 0.45 then
+        local cy = (oy0 + oy1) * 0.5
+        local ry = bh * 0.5
+        local rc = math.min(ry, bw * 0.5)
+        local left_cx = ox0 + rc
+        local right_cx = ox1 - rc
+        local half_steps = 12
+        local pi = math.pi
+        local cos, sin, floor = math.cos, math.sin, math.floor
+        local loop = {}
+        -- Right semicircular cap: top (-pi/2) -> bottom (+pi/2)
+        for k = 0, half_steps do
+            local ang = -pi * 0.5 + (k / half_steps) * pi
+            loop[#loop + 1] = {
+                x = floor(right_cx + rc * cos(ang) + 0.5),
+                y = floor(cy + ry * sin(ang) + 0.5),
+            }
+        end
+        -- Left semicircular cap: bottom (+pi/2) -> top (+3*pi/2)
+        for k = 0, half_steps do
+            local ang = pi * 0.5 + (k / half_steps) * pi
+            loop[#loop + 1] = {
+                x = floor(left_cx + rc * cos(ang) + 0.5),
+                y = floor(cy + ry * sin(ang) + 0.5),
+            }
+        end
+        -- Close back to top-right
+        loop[#loop + 1] = { x = loop[1].x, y = loop[1].y }
+        stroke.points = loop
+        stroke.shape_kind = "capsule"
+        local pad = math.max(16, (stroke.width or 3) + 12)
+        local sw, sh = Screen:getWidth(), Screen:getHeight()
+        local rx = math.max(0, floor(ox0 - pad))
+        local ryy = math.max(0, floor(oy0 - pad))
+        local rx1 = math.min(sw, math.ceil(ox1 + pad))
+        local ry1 = math.min(sh, math.ceil(oy1 + pad))
+        return true, { x = rx, y = ryy, w = math.max(1, rx1 - rx), h = math.max(1, ry1 - ryy) }
+    end
+    if dist < 12 then
+        return false, nil
+    end
+    local x1, y1, x2, y2 = p1.x, p1.y, p2.x, p2.y
+    if math.abs(dy) <= math.abs(dx) * 0.25 then
+        local my = math.floor((y1 + y2) * 0.5 + 0.5)
+        y1, y2 = my, my
+    elseif math.abs(dx) <= math.abs(dy) * 0.20 then
+        local mx = math.floor((x1 + x2) * 0.5 + 0.5)
+        x1, x2 = mx, mx
+    end
+    stroke.points = {
+        { x = math.floor(x1 + 0.5), y = math.floor(y1 + 0.5) },
+        { x = math.floor(x2 + 0.5), y = math.floor(y2 + 0.5) },
+    }
+    stroke.shape_kind = "line"
+    local pad = math.max(16, is_hl and ((stroke.width or 3) * 3 + 8) or ((stroke.width or 3) + 12))
+    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local rx = math.max(0, math.floor(math.min(ox0, x1, x2) - pad))
+    local ry = math.max(0, math.floor(math.min(oy0, y1, y2) - pad))
+    local rx1 = math.min(sw, math.ceil(math.max(ox1, x1, x2) + pad))
+    local ry1 = math.min(sh, math.ceil(math.max(oy1, y1, y2) + pad))
+    return true, { x = rx, y = ry, w = math.max(1, rx1 - rx), h = math.max(1, ry1 - ry) }
+end
+
 -- End stroke from raw input
 function Pencil:endRawStroke()
     self:cancelStraightenTimer()
+    local was_straightened = self._stroke_straightened
     self._stroke_straightened = false
     if self._live_wash then
         self._live_wash = Wash.endLive(self._live_wash)
@@ -1174,7 +1481,11 @@ function Pencil:endRawStroke()
             tostring(self.current_stroke ~= nil),
             self.current_stroke and #self.current_stroke.points or 0))
     end
+    local auto_snapped, snap_bbox = false, nil
     if self.current_stroke and #self.current_stroke.points >= 1 then
+        if not was_straightened then
+            auto_snapped, snap_bbox = self:applyAutoStraightLine(self.current_stroke)
+        end
         if self.smart_epub_reflow and self.ui and (self.ui.rolling or self.ui.paging) then
             local prev_s = self.strokes and self.strokes[#self.strokes] or nil
             self.current_stroke.anchor = ReflowAnchor.capture(self.ui, self.current_stroke, prev_s)
@@ -1217,7 +1528,12 @@ function Pencil:endRawStroke()
         end
     end
     self.current_stroke = nil
-    if was_hl and hl_bbox then
+    if auto_snapped and snap_bbox and self.view and Screen and Screen.bb then
+        -- Repaint & refresh only the stroke region so wobbly live ink cleanly becomes a razor-straight line!
+        self.view:paintTo(Screen.bb, 0, 0)
+        Screen:refreshUI(snap_bbox.x, snap_bbox.y, snap_bbox.w, snap_bbox.h)
+        self:scheduleDelayedRefresh("ui")
+    elseif was_hl and hl_bbox then
         -- Immediate UI-waveform refresh on the stroke region so pastel highlighter appears instantly
         Screen:refreshUI(hl_bbox.x, hl_bbox.y, hl_bbox.w, hl_bbox.h)
         self:scheduleDelayedRefresh("ui")
@@ -1598,14 +1914,14 @@ function Pencil:eraseHighlightAtScreenPos(screen_x, screen_y)
     return ok
 end
 
--- Get the path to the plugin's log file
+-- Get the path to the plugin's input signal report file
 function Pencil:getDebugLogPath()
-    -- Write to KOReader's data directory (always writable)
+    -- Write to KOReader's data directory (always writable on Kobo, Kindle, Android)
     local log_dir = DataStorage:getDataDir()
-    return log_dir .. "/pencil_input_debug.log"
+    return log_dir .. "/kopencil_input_report.txt"
 end
 
--- Write a line to the debug log file
+-- Write a line to the input signal report file
 function Pencil:writeDebugLog(msg)
     if not self.input_debug_mode then return end
 
@@ -1618,12 +1934,12 @@ function Pencil:writeDebugLog(msg)
     end
 end
 
--- Clear the debug log file
+-- Clear the input signal report file and write device / hook diagnostics header
 function Pencil:clearDebugLog()
     local log_path = self:getDebugLogPath()
     local f = io.open(log_path, "w")
     if f then
-        f:write("=== Pencil Annotation Input Debug Log ===\n")
+        f:write("=== KOPencil Input Signal Report (v2.89) ===\n")
         f:write("Started: " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n")
         local device_name = "unknown"
         if Device.model then
@@ -1631,22 +1947,58 @@ function Pencil:clearDebugLog()
         elseif Device.getDeviceName then
             device_name = Device:getDeviceName() or "unknown"
         end
-        f:write("Device: " .. device_name .. "\n")
-        f:write("==========================================\n\n")
+        local is_android = (Device.isAndroid and Device:isAndroid()) and true or false
+        local ok_v, Version = pcall(require, "version")
+        local ko_ver = (ok_v and Version and Version.getCurrentRevision) and tostring(Version:getCurrentRevision()) or "unknown"
+        f:write("KOReader: " .. ko_ver .. "\n")
+        f:write(string.format("Device: %s | isAndroid=%s | Screen=%dx%d DPI=%s\n",
+            tostring(device_name), tostring(is_android),
+            Screen:getWidth(), Screen:getHeight(), tostring(Screen:getDPI())))
+        local Input = Device.input
+        if Input then
+            f:write(string.format(
+                "Input: registerStylusCallback=%s handleTouchEv=%s handleKeyBoardEv=%s handleGenericEv=%s pen_slot=%s\n",
+                tostring(type(Input.registerStylusCallback) == "function"),
+                tostring(type(Input.handleTouchEv) == "function"),
+                tostring(type(Input.handleKeyBoardEv) == "function"),
+                tostring(type(Input.handleGenericEv) == "function"),
+                tostring(Input.pen_slot)))
+            f:write(string.format(
+                "Hooks: native_cb=%s runtime_bridge=%s enabled=%s\n",
+                tostring(self._native_callback_registered),
+                tostring(self._stylus_runtime_hooked),
+                tostring(self:isEnabled())))
+        end
+        f:write("============================================\n\n")
         f:close()
-        logger.info("Pencil: cleared debug log at", log_path)
+        logger.info("KOPencil: cleared input signal report at", log_path)
     end
 end
 
--- Initialize debug logging (clear log and write header)
+-- Initialize input signal report (clear log and write header)
 function Pencil:initDebugLog()
     if not self.input_debug_mode then return end
     self:clearDebugLog()
-    self:writeDebugLog("Debug logging enabled")
-    local Input = Device.input
-    if Input then
-        self:writeDebugLog("Input.pen_slot = " .. tostring(Input.pen_slot or "nil"))
+    self:writeDebugLog("Stylus signal report enabled (test: 1. Finger tap, 2. Stylus stroke, 3. Side-button stroke)")
+end
+
+-- v2.89: Toggle Stylus Signal Report from Settings UI
+function Pencil:setInputDebugMode(v)
+    self.input_debug_mode = (v == true)
+    local rpath = self:getDebugLogPath()
+    if self.input_debug_mode then
+        self:initDebugLog()
+        local f, err = io.open(rpath, "a")
+        local msg
+        if f then
+            f:close()
+            msg = "Stylus report ON:\n" .. tostring(rpath)
+        else
+            msg = "Stylus report FAILED:\n" .. tostring(rpath) .. "\n" .. tostring(err)
+        end
+        UIManager:show(InfoMessage:new{ text = msg, timeout = 4 })
     end
+    self:saveSettings()
 end
 
 -- Load plugin settings
@@ -1665,14 +2017,21 @@ function Pencil:loadSettings()
     -- v2.50 features (enabled by default for best out-of-the-box experience)
     self.eraser_ring_enabled = (settings.eraser_ring_enabled ~= false)
     self.hold_to_straighten = (settings.hold_to_straighten ~= false)
+    -- v2.88 Straight line mode: pen toggle (default OFF) + highlighter auto-straight (default ON)
+    self.pen_straight_line = (settings.pen_straight_line == true)
+    self.highlighter_straight_line = (settings.highlighter_straight_line ~= false)
     self.smart_epub_reflow = (settings.smart_epub_reflow ~= false)
+    -- v2.87 EPUB Tracking Report (opt-in, default OFF)
+    self.reflow_debug_report = (settings.reflow_debug_report == true)
+    ReflowAnchor.setDebug(self.reflow_debug_report, self:getReflowReportPath())
     self.clean_highlighter_wash = (settings.clean_highlighter_wash ~= false)
     self.night_mode_true_colors = (settings.night_mode_true_colors ~= false)
     self.toolbar_show_undo = (settings.toolbar_show_undo ~= false)
     self.toolbar_position = settings.toolbar_position or "popup"
     self.modern_ui_enabled = (settings.modern_ui_enabled ~= false)
     self.auto_update_check = (settings.auto_update_check ~= false)
-    self.quick_trigger_enabled = (settings.quick_trigger_enabled == true)
+    -- Quick-access corner pen icon is ON by default (user can toggle off anytime in Settings)
+    self.quick_trigger_enabled = (settings.quick_trigger_enabled ~= false)
     self.quick_trigger_corner = settings.quick_trigger_corner or "bottom_right"
     self.highlight_after_action = (settings.highlight_after_action == "menu") and "menu" or "direct"
     self.current_pen_style = settings.current_pen_style or PenEngine.STYLE_FINELINER
@@ -1752,7 +2111,10 @@ function Pencil:saveSettings()
         swap_eraser_and_highlighter = self.swap_eraser_and_highlighter,
         eraser_ring_enabled = self.eraser_ring_enabled,
         hold_to_straighten = self.hold_to_straighten,
+        pen_straight_line = self.pen_straight_line,
+        highlighter_straight_line = self.highlighter_straight_line,
         smart_epub_reflow = self.smart_epub_reflow,
+        reflow_debug_report = self.reflow_debug_report,
         clean_highlighter_wash = self.clean_highlighter_wash,
         night_mode_true_colors = self.night_mode_true_colors,
         toolbar_show_undo = self.toolbar_show_undo,
@@ -1811,9 +2173,12 @@ function Pencil:isOverlayActive(x, y)
     return true
 end
 
--- Set enabled state (global setting)
+-- Set enabled state (global setting) and immediately repaint so corner quick icon hides/shows
 function Pencil:setEnabled(enabled)
     G_reader_settings:saveSetting("kopencil_enabled", enabled)
+    if self.view then
+        UIManager:setDirty(self.view, "ui")
+    end
 end
 
 function Pencil:setFingerMode(on)
@@ -2235,13 +2600,21 @@ function Pencil:togglePenEraser()
     end
 end
 
--- Classify raw hardware stylus keys cleanly
+-- Classify raw hardware stylus keys cleanly (Kobo, Kindle & Android S-Pen / USI)
 local function classifyStylusKey(key_val, key_str)
     local is_raw_eraser = (key_val == "Eraser")
+        or (key_val == 314) or (key_str == "314")
         or (key_str:match("BTN_TOOL_RUBBER") ~= nil)
         or (key_str:match("ToolRubber") ~= nil)
+        or (key_str:match("STYLUS_BUTTON_TAIL") ~= nil)
     local is_raw_hl = (key_str:match("Highlighter") ~= nil)
         or (key_str:match("Stylus") ~= nil)
+        or (key_str:match("STYLUS") ~= nil)
+        or (key_val == 311) or (key_str == "311")
+        or (key_val == 312) or (key_str == "312")
+        or (key_val == 313) or (key_str == "313")
+        or (key_val == 331) or (key_str == "331")
+        or (key_val == 332) or (key_str == "332")
     return is_raw_eraser, is_raw_hl
 end
 
@@ -2542,7 +2915,12 @@ function Pencil:onDrawSwipe(ges)
     local is_pen, _ = self:isPenInput(ges)
     if not is_pen then return false end
 
-    -- Block the swipe - we don't want page turns while drawing
+    -- Block the swipe - if a fallback gesture stroke was in progress (e.g. fast Android drag),
+    -- complete and save it cleanly instead of discarding it!
+    if self.current_stroke and ges and ges.pos then
+        self:onDrawPan(ges)
+        self:onDrawPanRelease(ges)
+    end
     return true
 end
 
@@ -2550,6 +2928,13 @@ end
 function Pencil:onDrawHold(ges)
     local gx = ges and ges.pos and ges.pos.x or nil
     local gy = ges and ges.pos and ges.pos.y or nil
+    if self.quick_trigger_enabled and not self._toolbar_widget and gx and gy and self:isPointInQuickTrigger(gx, gy) then
+        if not self._qt_down then
+            self._quick_trigger_open_time = time.now()
+            self:toggleQuickTriggerMode()
+        end
+        return true
+    end
     if not self:isEnabled() or self:isOverlayActive(gx, gy) then return false end
 
     -- If raw input detected pen, block hold to prevent reader highlight mode
@@ -2633,11 +3018,36 @@ function Pencil:getHoldTolerancePx()
     return math.max(COLOR_PICKER_TOLERANCE_PIXELS, Screen:scaleBySize(10))
 end
 
--- Compute the screen rect of the optional Quick Access corner pen icon
+function Pencil:cancelQuickTriggerHold()
+    if self._qt_hold_timer then
+        UIManager:unschedule(self._qt_hold_timer)
+        self._qt_hold_timer = nil
+    end
+    self._qt_down = false
+    self._qt_held = false
+    self._qt_down_time = nil
+end
+
+-- Toggle straight-line / freehand mode for the active tool directly from the corner icon!
+function Pencil:toggleQuickTriggerMode()
+    local tool = self.current_tool or TOOL_PEN
+    if tool == TOOL_PEN then
+        self.pen_straight_line = not self.pen_straight_line
+    elseif tool == TOOL_HIGHLIGHTER or tool == TOOL_ACCENT then
+        self.highlighter_straight_line = not self.highlighter_straight_line
+    else
+        self.eraser_ring_enabled = not self.eraser_ring_enabled
+    end
+    self:saveSettings()
+    self._quick_trigger_widget = nil
+    self:refreshQuickTrigger()
+end
+
+-- Compute the screen rect of the optional Quick Access corner icon (flush to screen corner!)
 function Pencil:getQuickTriggerRect()
     local sw, sh = Screen:getWidth(), Screen:getHeight()
     local sz = Screen:scaleBySize(34)
-    local edge = Screen:scaleBySize(6)
+    local edge = 1
     local corner = self.quick_trigger_corner or "bottom_right"
     local x, y
     if corner == "bottom_left" then
@@ -2653,7 +3063,7 @@ function Pencil:getQuickTriggerRect()
 end
 
 function Pencil:isPointInQuickTrigger(px, py)
-    if not (self.quick_trigger_enabled or self.finger_mode) or not px or not py then return false end
+    if not self:isEnabled() or not (self.quick_trigger_enabled or self.finger_mode) or not px or not py then return false end
     local r = self:getQuickTriggerRect()
     local pad = Screen:scaleBySize(10)
     return px >= r.x - pad and px <= r.x + r.w + pad
@@ -2661,12 +3071,35 @@ function Pencil:isPointInQuickTrigger(px, py)
 end
 
 function Pencil:paintQuickTriggerIcon(bb)
-    if not (self.quick_trigger_enabled or self.finger_mode) then return end
+    if not self:isEnabled() or not (self.quick_trigger_enabled or self.finger_mode) then return end
     if self._toolbar_widget then return end
     local r = self:getQuickTriggerRect()
-    local icon_sz = math.max(14, math.floor(r.w * 0.56))
-    if not self._quick_trigger_widget or self._quick_trigger_widget_sz ~= r.w then
-        local icon_file = PLUGIN_DIR .. "/icons/pencil.svg"
+    local tool = self.current_tool or TOOL_PEN
+    local icon_map = {
+        [TOOL_PEN]         = "pencil.svg",
+        [TOOL_HIGHLIGHTER] = "marker.svg",
+        [TOOL_ACCENT]      = "highlighter.svg",
+        [TOOL_ERASER]      = "eraser.svg",
+    }
+    local badge_txt = nil
+    if tool == TOOL_PEN then
+        badge_txt = self.pen_straight_line and "━" or "T"
+    elseif tool == TOOL_HIGHLIGHTER or tool == TOOL_ACCENT then
+        badge_txt = self.highlighter_straight_line and "━" or "/"
+    end
+    local ts = self.tool_settings and (self.tool_settings[tool] or self.tool_settings[TOOL_PEN])
+    local accent_col = (tool ~= TOOL_ERASER and ts and ts.color) or Blitbuffer.Color8(0x2A)
+    local ar, ag, ab = PenEngine.colorToRGB(accent_col)
+    local alum = 0.299 * (ar or 0) + 0.587 * (ag or 0) + 0.114 * (ab or 0)
+    local badge_fg = (alum > 165) and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    local cache_key = table.concat({
+        tostring(r.w), tostring(tool), tostring(badge_txt or ""),
+        tostring(ar or 0), tostring(ag or 0), tostring(ab or 0),
+    }, "|")
+
+    if not self._quick_trigger_widget or self._quick_trigger_cache_key ~= cache_key then
+        local icon_sz = math.max(13, math.floor(r.w * 0.52))
+        local icon_file = PLUGIN_DIR .. "/icons/" .. (icon_map[tool] or "pencil.svg")
         local inner_w
         local f = io.open(icon_file, "r")
         if f then
@@ -2680,30 +3113,58 @@ function Pencil:paintQuickTriggerIcon(bb)
         else
             inner_w = TextWidget:new{
                 text = "✎",
-                face = Font:getFace("cfont", 15),
+                face = Font:getFace("cfont", 14),
                 fgcolor = Blitbuffer.Color8(0x2A),
             }
         end
         self._quick_trigger_widget = FrameContainer:new{
             width = r.w, height = r.h,
-            bordersize = 1,
-            color = Blitbuffer.Color8(0x90),
+            bordersize = 2,
+            color = accent_col,
             background = Blitbuffer.COLOR_WHITE,
-            radius = math.max(4, math.floor(r.w / 2) - 1),
+            radius = math.max(4, math.floor(r.w / 2) - 2),
             padding = 0, margin = 0,
             [1] = CenterContainer:new{
-                dimen = Geom:new{ w = r.w - 2, h = r.h - 2 },
+                dimen = Geom:new{ w = r.w - 4, h = r.h - 4 },
                 [1] = inner_w,
             },
         }
-        self._quick_trigger_widget_sz = r.w
+        if badge_txt then
+            local bsz = math.max(12, math.floor(r.w * 0.42))
+            self._quick_trigger_badge = FrameContainer:new{
+                width = bsz, height = bsz,
+                bordersize = 1,
+                color = Blitbuffer.COLOR_DARK_GRAY,
+                background = accent_col,
+                radius = math.max(2, math.floor(bsz / 2) - 1),
+                padding = 0, margin = 0,
+                [1] = CenterContainer:new{
+                    dimen = Geom:new{ w = bsz - 2, h = bsz - 2 },
+                    [1] = TextWidget:new{
+                        text = badge_txt,
+                        face = Font:getFace("infofont", 9),
+                        bold = true,
+                        fgcolor = badge_fg,
+                    },
+                },
+            }
+            self._quick_trigger_badge_sz = bsz
+        else
+            self._quick_trigger_badge = nil
+            self._quick_trigger_badge_sz = 0
+        end
+        self._quick_trigger_cache_key = cache_key
     end
     self._quick_trigger_widget:paintTo(bb, r.x, r.y)
+    if self._quick_trigger_badge then
+        local bsz = self._quick_trigger_badge_sz
+        self._quick_trigger_badge:paintTo(bb, r.x + r.w - bsz, r.y + r.h - bsz)
+    end
 end
 
 -- Guarantee the corner quick-access pen icon is repainted and visible whenever toolbar closes
 function Pencil:refreshQuickTrigger()
-    if not self.quick_trigger_enabled or self._toolbar_widget then return end
+    if not self:isEnabled() or not (self.quick_trigger_enabled or self.finger_mode) or self._toolbar_widget then return end
     local r = self:getQuickTriggerRect()
     if Screen and Screen.bb then
         self:paintQuickTriggerIcon(Screen.bb)
@@ -2825,6 +3286,12 @@ function Pencil:onDrawTouch(ges)
         return true  -- Block but don't start stroke
     end
 
+    -- Native text-highlight tool (e.g. Android tablet / gesture path)
+    if effective_tool == TOOL_ACCENT then
+        self:startTextHighlight(ges.pos.x, ges.pos.y)
+        return true
+    end
+
     -- Fallback / Finger drawing: handle via gesture system
     local page = self:getCurrentPage()
 
@@ -2880,13 +3347,14 @@ function Pencil:onDrawTouch(ges)
     return true
 end
 
--- Check if this is a stylus/pen event (not finger)
+-- Check if this is a stylus/pen event (or Android tablet drawing input)
 -- Returns: is_pen (boolean), is_eraser_end (boolean), is_highlighter (boolean)
 function Pencil:isPenInput(ges)
     if Device:isEmulator() then
         return true, false, false
     end
 
+    -- 1. Linux / Kobo / Kindle native stylus slot (highest priority; keeps finger for page turns!)
     local Input = Device.input
     if Input and Input.pen_slot then
         local TOOL_TYPE_PEN = 1
@@ -2903,6 +3371,17 @@ function Pencil:isPenInput(ges)
                 return true, false, true
             end
         end
+    end
+
+    -- 2. Android tablet support:
+    --    STRICT stylus-only check — finger touches (tool == 0 or nil) MUST NEVER draw!
+    if Device.isAndroid and Device:isAndroid() then
+        if ges and ges.tool == 4 then -- AMOTION_EVENT_TOOL_TYPE_ERASER
+            return true, true, false
+        elseif ges and ges.tool == 2 then -- AMOTION_EVENT_TOOL_TYPE_STYLUS
+            return true, false, false
+        end
+        return false, false, false
     end
 
     return false, false, false
@@ -3049,19 +3528,37 @@ function Pencil:onDrawPan(ges)
         self.side_button_used_for_highlight = true
     end
 
-    -- Eraser mode: erase along path (raw input doesn't handle eraser)
+    -- Native text-highlight drag (e.g. Android tablet / gesture path)
+    if effective_tool == TOOL_ACCENT or self.highlighting then
+        if not self.highlighting then
+            self:startTextHighlight(ges.pos.x, ges.pos.y)
+        else
+            self:extendTextHighlight(ges.pos.x, ges.pos.y)
+        end
+        return true
+    end
+
+    -- Eraser mode: erase along path (smooth partial refresh + eraser ring on Android too!)
     if effective_tool == TOOL_ERASER then
         if not self.eraser_deleted then
             self.eraser_deleted = {}
         end
 
-        local deleted = self:eraseAtPoint(ges.pos.x, ges.pos.y, page)
+        local deleted, dirty_bbox = self:eraseAtPoint(ges.pos.x, ges.pos.y, page, true)
         if deleted then
             for _, stroke in ipairs(deleted) do
                 table.insert(self.eraser_deleted, stroke)
             end
+            if self.eraser_ring_state then
+                EraserRing.discard(self.eraser_ring_state)
+            end
             self.view:paintTo(Screen.bb, 0, 0)
-            Screen:refreshUI()
+            self:refreshErasedRegion(dirty_bbox)
+            if self.eraser_ring_enabled and self.eraser_ring_state then
+                EraserRing.moveTo(self.eraser_ring_state, ges.pos.x, ges.pos.y, self.tool_settings[TOOL_ERASER].width, true)
+            end
+        elseif self.eraser_ring_enabled and self.eraser_ring_state then
+            EraserRing.moveTo(self.eraser_ring_state, ges.pos.x, ges.pos.y, self.tool_settings[TOOL_ERASER].width, false)
         end
         return true
     end
@@ -3104,7 +3601,8 @@ function Pencil:onDrawPan(ges)
         end
     end
 
-    -- Add current point to stroke
+    -- Add current point to stroke (freeze if hold-to-straighten already snapped the shape!)
+    if self._stroke_straightened then return true end
     local point = { x = ges.pos.x, y = ges.pos.y }
     table.insert(self.current_stroke.points, point)
 
@@ -3152,6 +3650,19 @@ function Pencil:onDrawPan(ges)
         end
     end
 
+    -- Hold-to-straighten on gesture/Android path too (snaps lines, squares, rectangles, circles, triangles!)
+    if self.hold_to_straighten and not self._stroke_straightened and n >= 4 then
+        local sx, sy = self._straighten_x, self._straighten_y
+        if not sx or math.abs(ges.pos.x - sx) > 8 or math.abs(ges.pos.y - sy) > 8 then
+            self._straighten_x = ges.pos.x
+            self._straighten_y = ges.pos.y
+            self._straighten_last_move_time = time.now()
+            if not self._straighten_timer then
+                self:scheduleStraightenCheck(0.40)
+            end
+        end
+    end
+
     return true
 end
 
@@ -3175,6 +3686,12 @@ function Pencil:onDrawPanRelease(ges)
     self:writeDebugLog(string.format("  is_eraser_end=%s eraser_tool_active=%s effective_tool=%s",
         tostring(is_eraser_end), tostring(self.eraser_tool_active), effective_tool))
 
+    -- Native text-highlight release (Android / gesture path)
+    if effective_tool == TOOL_ACCENT or self.highlighting then
+        self:finishTextHighlight()
+        return true
+    end
+
     -- Handle eraser pan release (raw input doesn't handle eraser)
     if effective_tool == TOOL_ERASER then
         if self.eraser_ring_state then
@@ -3183,6 +3700,7 @@ function Pencil:onDrawPanRelease(ges)
         if self.eraser_deleted and #self.eraser_deleted > 0 then
             -- Add deleted strokes to undo stack
             table.insert(self.undo_stack, { type = "delete", strokes = self.eraser_deleted })
+            self:rebuildAnnotationGroups()
             self:saveStrokes()
         end
         -- Always refresh screen after erasing to clear any visual artifacts
@@ -3190,6 +3708,10 @@ function Pencil:onDrawPanRelease(ges)
         self.eraser_deleted = nil
         return true
     end
+
+    self:cancelStraightenTimer()
+    local was_straightened = self._stroke_straightened
+    self._stroke_straightened = false
 
     -- For pen/highlighter: raw input hook already finalized the stroke
     -- Just consume the event and ensure delayed refresh is scheduled
@@ -3201,6 +3723,9 @@ function Pencil:onDrawPanRelease(ges)
 
     -- Fallback: finalize stroke via gesture system
     if #self.current_stroke.points >= 1 then
+        if not was_straightened then
+            self:applyAutoStraightLine(self.current_stroke)
+        end
         if self.smart_epub_reflow and self.ui and (self.ui.rolling or self.ui.paging) then
             local prev_s = self.strokes and self.strokes[#self.strokes] or nil
             self.current_stroke.anchor = ReflowAnchor.capture(self.ui, self.current_stroke, prev_s)
@@ -4545,6 +5070,10 @@ function Pencil:paintTo(bb, x, y)
     end
 
     if has_native_annotation then
+        -- v2.87: final line-harmonizing pass (one common height + bridge continuous marks)
+        if use_reflow and self.ui.rolling and #reflow_render_list > 1 then
+            pcall(ReflowAnchor.harmonize, reflow_render_list)
+        end
         -- Drop badges entirely; native/live-reflowed strokes will render below.
         stale_groups = nil
     end
@@ -4619,6 +5148,24 @@ function Pencil:paintTo(bb, x, y)
 
     -- Optional quick-access pen icon at the selected screen edge/corner
     self:paintQuickTriggerIcon(bb)
+end
+
+-- Get the pencil strokes file path for this document
+-- v2.87: EPUB Tracking Report file (koreader/kopencil_reflow_report.txt)
+function Pencil:getReflowReportPath()
+    return DataStorage:getDataDir() .. "/kopencil_reflow_report.txt"
+end
+
+-- v2.87: turn the EPUB Tracking Report on/off and force every stroke to be re-resolved
+function Pencil:setReflowDebugReport(v)
+    self.reflow_debug_report = (v == true)
+    ReflowAnchor.setDebug(self.reflow_debug_report, self:getReflowReportPath())
+    for _, s in ipairs(self.strokes or {}) do
+        s._reflow_key = nil
+        s._reflow_resolved = nil
+    end
+    self:saveSettings()
+    UIManager:setDirty(self.view, "ui")
 end
 
 -- Get the pencil strokes file path for this document
