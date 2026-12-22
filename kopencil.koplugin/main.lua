@@ -413,6 +413,7 @@ end
 -- BOTH older and newer KOReader Android APKs expose:
 --   1. Exact hardware tool type per pointer ID (AMotionEvent_getToolType: 2=STYLUS, 4=ERASER, 1=FINGER)
 --   2. Live S-Pen / USI stylus side-button state (AMotionEvent_getButtonState: 32=STYLUS_PRIMARY)
+--   3. Optional deep signal diagnostics when input_debug_mode (Stylus signal report) is ON
 -- This guarantees: S-Pen draws cleanly, finger/palm NEVER draws, and side-button works!
 function Pencil:installAndroidStylusProxy()
     if self._android_ndk_proxy_ready then return true end
@@ -420,26 +421,57 @@ function Pencil:installAndroidStylusProxy()
     local ok_f, ffi = pcall(require, "ffi")
     local ok_b, bit = pcall(require, "bit")
     if not (ok_a and ok_f and ok_b and type(android) == "table" and android.lib) then
+        self._android_ndk_proxy_err = "android/ffi/bit/android.lib unavailable"
         return false
     end
 
     self._android_pointer_tool = self._android_pointer_tool or {}
+    self._android_active_tool = self._android_active_tool or {}
+    self._android_consumed_pid = self._android_consumed_pid or {}
     self._android_stylus_btn = false
+    self._android_ndk_hits = 0
+    self._android_ndk_move_seq = 0
 
     local real_lib = android._kopencil_real_lib or android.lib
-    -- Ensure NDK AMotionEvent_getToolType & AMotionEvent_getButtonState are declared in FFI
-    local has_tt = pcall(function() return real_lib.AMotionEvent_getToolType end)
-    if not has_tt then
-        pcall(ffi.cdef, "int32_t AMotionEvent_getToolType(const AInputEvent* motion_event, size_t pointer_index);")
-    end
-    local has_btn = pcall(function() return real_lib.AMotionEvent_getButtonState end)
-    if not has_btn then
-        pcall(ffi.cdef, "int32_t AMotionEvent_getButtonState(const AInputEvent* motion_event);")
+    -- Ensure NDK AMotionEvent / AInputEvent / AKeyEvent helpers are declared in FFI
+    local cdefs = {
+        { "AMotionEvent_getToolType",    "int32_t AMotionEvent_getToolType(const AInputEvent* motion_event, size_t pointer_index);" },
+        { "AMotionEvent_getButtonState", "int32_t AMotionEvent_getButtonState(const AInputEvent* motion_event);" },
+        { "AInputEvent_getSource",       "int32_t AInputEvent_getSource(const AInputEvent* event);" },
+        { "AMotionEvent_getPressure",    "float AMotionEvent_getPressure(const AInputEvent* motion_event, size_t pointer_index);" },
+        { "AMotionEvent_getX",           "float AMotionEvent_getX(const AInputEvent* motion_event, size_t pointer_index);" },
+        { "AMotionEvent_getY",           "float AMotionEvent_getY(const AInputEvent* motion_event, size_t pointer_index);" },
+        { "AKeyEvent_getKeyCode",        "int32_t AKeyEvent_getKeyCode(const AInputEvent* key_event);" },
+        { "AKeyEvent_getAction",         "int32_t AKeyEvent_getAction(const AInputEvent* key_event);" },
+    }
+    for _, item in ipairs(cdefs) do
+        local ok_has = pcall(function() return real_lib[item[1]] end)
+        if not ok_has then
+            pcall(ffi.cdef, item[2])
+        end
     end
 
-    local can_tt = pcall(function() return real_lib.AMotionEvent_getToolType end)
+    local can_tt  = pcall(function() return real_lib.AMotionEvent_getToolType end)
     local can_btn = pcall(function() return real_lib.AMotionEvent_getButtonState end)
+    local can_src = pcall(function() return real_lib.AInputEvent_getSource end)
+    local can_prs = pcall(function() return real_lib.AMotionEvent_getPressure end)
+    local can_x   = pcall(function() return real_lib.AMotionEvent_getX end)
+    local can_y   = pcall(function() return real_lib.AMotionEvent_getY end)
+    local can_kc  = pcall(function() return real_lib.AKeyEvent_getKeyCode end)
+    local can_ka  = pcall(function() return real_lib.AKeyEvent_getAction end)
+
+    self._android_ndk_caps = {
+        tool_type = can_tt,
+        button_state = can_btn,
+        source = can_src,
+        pressure = can_prs,
+        xy = (can_x and can_y),
+        key_code = can_kc,
+        key_action = can_ka,
+    }
+
     if not can_tt then
+        self._android_ndk_proxy_err = "AMotionEvent_getToolType unavailable"
         logger.warn("KOPencil: Android NDK AMotionEvent_getToolType unavailable")
         return false
     end
@@ -448,16 +480,85 @@ function Pencil:installAndroidStylusProxy()
     android._kopencil_plugin = self
 
     if not android._kopencil_lib_wrapped then
-        local orig_getAction = real_lib.AMotionEvent_getAction
+        local orig_getAction       = real_lib.AMotionEvent_getAction
+        local orig_getType         = real_lib.AInputEvent_getType
         local orig_getPointerCount = real_lib.AMotionEvent_getPointerCount
-        local orig_getPointerId = real_lib.AMotionEvent_getPointerId
-        local orig_getToolType = real_lib.AMotionEvent_getToolType
-        local orig_getButtonState = can_btn and real_lib.AMotionEvent_getButtonState or nil
+        local orig_getPointerId    = real_lib.AMotionEvent_getPointerId
+        local orig_getToolType     = real_lib.AMotionEvent_getToolType
+        local orig_getButtonState  = can_btn and real_lib.AMotionEvent_getButtonState or nil
+        local orig_getSource       = can_src and real_lib.AInputEvent_getSource or nil
+        local orig_getPressure     = can_prs and real_lib.AMotionEvent_getPressure or nil
+        local orig_getX            = can_x and real_lib.AMotionEvent_getX or nil
+        local orig_getY            = can_y and real_lib.AMotionEvent_getY or nil
+        local orig_getKeyCode      = can_kc and real_lib.AKeyEvent_getKeyCode or nil
+        local orig_getKeyAction    = can_ka and real_lib.AKeyEvent_getAction or nil
+
+        local TOOL_NAMES = { [0] = "UNK", [1] = "FINGER", [2] = "STYLUS", [3] = "MOUSE", [4] = "ERASER" }
+        local ACT_NAMES = {
+            [0] = "DOWN", [1] = "UP", [2] = "MOVE", [3] = "CANCEL",
+            [5] = "PTR_DOWN", [6] = "PTR_UP", [7] = "HOVER_MOVE",
+            [9] = "HOVER_ENTER", [10] = "HOVER_EXIT", [11] = "BTN_PRESS", [12] = "BTN_RELEASE",
+        }
 
         local proxy = setmetatable({
+            AInputEvent_getType = function(ev)
+                local et = orig_getType(ev)
+                local p = android._kopencil_plugin
+                if p and p.input_debug_mode and ev ~= nil then
+                    local et_num = tonumber(et) or -1
+                    -- 1 = AINPUT_EVENT_TYPE_KEY (log every Android hardware/S-Pen key event)
+                    if et_num == 1 then
+                        local kc = orig_getKeyCode and select(2, pcall(orig_getKeyCode, ev)) or -1
+                        local ka = orig_getKeyAction and select(2, pcall(orig_getKeyAction, ev)) or -1
+                        local src = orig_getSource and select(2, pcall(orig_getSource, ev)) or -1
+                        p:writeDebugLog(string.format("NDK_KEY: action=%s keycode=%s source=0x%x",
+                            tostring(ka), tostring(kc), tonumber(src) or 0))
+                    end
+                end
+                return et
+            end,
             AMotionEvent_getAction = function(motion_event)
+                local action_raw = orig_getAction(motion_event)
                 local p = android._kopencil_plugin
                 if p and motion_event ~= nil then
+                    p._android_ndk_hits = (p._android_ndk_hits or 0) + 1
+                    local ptr_parts
+                    local dbg = (p.input_debug_mode == true)
+                    local action_num = tonumber(action_raw) or 0
+                    local act_masked = bit.band(action_num, 0xff)
+                    local act_idx = bit.rshift(bit.band(action_num, 0xff00), 8)
+                    local bs_num = 0
+                    if orig_getButtonState then
+                        local ok_bs, bs = pcall(orig_getButtonState, motion_event)
+                        if ok_bs and bs ~= nil then
+                            bs_num = tonumber(bs) or 0
+                            -- AMOTION_EVENT_BUTTON_STYLUS_PRIMARY (32) | STYLUS_SECONDARY (64) | SECONDARY (2)
+                            p._android_stylus_btn = (bit.band(bs_num, 32) ~= 0)
+                                or (bit.band(bs_num, 64) ~= 0)
+                                or (bit.band(bs_num, 2) ~= 0)
+                        end
+                    end
+
+                    local should_log = false
+                    if dbg then
+                        if act_masked == 2 or act_masked == 7 then
+                            p._android_ndk_move_seq = (p._android_ndk_move_seq or 0) + 1
+                            if p._android_ndk_move_seq <= 3 or (p._android_ndk_move_seq % 10 == 0)
+                                or bs_num ~= p._android_last_logged_bs then
+                                should_log = true
+                            end
+                        else
+                            p._android_ndk_move_seq = 0
+                            should_log = true
+                        end
+                        p._android_last_logged_bs = bs_num
+                        if should_log then ptr_parts = {} end
+                    end
+
+                    local is_touch_act = (act_masked == 0 or act_masked == 5 or act_masked == 2
+                        or act_masked == 1 or act_masked == 6 or act_masked == 3)
+                    local target_ptr = nil
+
                     local ok_cnt, cnt = pcall(orig_getPointerCount, motion_event)
                     if ok_cnt and cnt then
                         local n = tonumber(cnt) or 0
@@ -466,22 +567,113 @@ function Pencil:installAndroidStylusProxy()
                             local ok_id, pid = pcall(orig_getPointerId, motion_event, i)
                             local ok_t, tt = pcall(orig_getToolType, motion_event, i)
                             if ok_id and ok_t and pid ~= nil and tt ~= nil then
-                                map[tonumber(pid)] = tonumber(tt)
+                                local pid_n = tonumber(pid)
+                                local tt_n = tonumber(tt)
+                                map[pid_n] = tt_n
+                                local is_stylus_tt = (tt_n == 2 or tt_n == 4)
+                                local need_xy = should_log or (is_touch_act and is_stylus_tt and not p._native_stylus_seen)
+                                local px, py, pr
+                                if need_xy then
+                                    px = orig_getX and select(2, pcall(orig_getX, motion_event, i))
+                                    py = orig_getY and select(2, pcall(orig_getY, motion_event, i))
+                                    pr = orig_getPressure and select(2, pcall(orig_getPressure, motion_event, i))
+                                end
+                                if is_touch_act and is_stylus_tt and not p._native_stylus_seen then
+                                    if (act_masked == 5 or act_masked == 6) then
+                                        if i == act_idx then
+                                            target_ptr = { pid = pid_n, tt = tt_n, x = tonumber(px), y = tonumber(py), p = tonumber(pr) }
+                                        end
+                                    elseif not target_ptr then
+                                        target_ptr = { pid = pid_n, tt = tt_n, x = tonumber(px), y = tonumber(py), p = tonumber(pr) }
+                                    end
+                                end
+                                if should_log then
+                                    ptr_parts[#ptr_parts + 1] = string.format(
+                                        "[i=%d pid=%d tt=%d(%s) xy=(%.0f,%.0f) p=%.2f]",
+                                        i, pid_n, tt_n, TOOL_NAMES[tt_n] or "?",
+                                        tonumber(px) or -1, tonumber(py) or -1, tonumber(pr) or -1)
+                                end
                             end
                         end
                     end
-                    if orig_getButtonState then
-                        local ok_bs, bs = pcall(orig_getButtonState, motion_event)
-                        if ok_bs and bs ~= nil then
-                            local b = tonumber(bs) or 0
-                            -- AMOTION_EVENT_BUTTON_STYLUS_PRIMARY (32) | STYLUS_SECONDARY (64) | SECONDARY (2)
-                            p._android_stylus_btn = (bit.band(b, 32) ~= 0)
-                                or (bit.band(b, 64) ~= 0)
-                                or (bit.band(b, 2) ~= 0)
+
+                    if should_log then
+                        local src = orig_getSource and select(2, pcall(orig_getSource, motion_event)) or 0
+                        p:writeDebugLog(string.format(
+                            "NDK_MOTION: act=%d(%s) idx=%d btn=0x%x(%d) src=0x%x %s",
+                            act_masked, ACT_NAMES[act_masked] or tostring(act_masked),
+                            act_idx, bs_num, bs_num, tonumber(src) or 0,
+                            table.concat(ptr_parts or {}, " ")))
+                    end
+
+                    -- Direct Android NDK Stylus Dispatch (zero-latency S-Pen / USI stylus + side-button!)
+                    -- Finger (tt=1) NEVER enters here. Stylus (tt=2) & Eraser (tt=4) go straight to
+                    -- handleStylusSlot; if consumed, return HOVER_MOVE (7) so KOReader ignores it!
+                    if target_ptr and target_ptr.x and target_ptr.y then
+                        local pid_n = target_ptr.pid
+                        local tt_n = target_ptr.tt
+                        local is_down = (act_masked == 0 or act_masked == 5)
+                        local is_up   = (act_masked == 1 or act_masked == 6 or act_masked == 3)
+                        local active_map = p._android_active_tool
+                        local consumed_map = p._android_consumed_pid
+                        local eff_tool
+                        if is_down then
+                            if tt_n == 4 then
+                                eff_tool = 2 -- ERASER
+                            elseif p._android_stylus_btn then
+                                eff_tool = 3 -- SIDE BUTTON / HIGHLIGHTER
+                            else
+                                eff_tool = 1 -- PEN
+                            end
+                            active_map[pid_n] = eff_tool
+                        elseif is_up then
+                            -- Keep the stroke's active tool even when BTN_RELEASE fires right before UP!
+                            eff_tool = active_map[pid_n] or (tt_n == 4 and 2 or 1)
+                            active_map[pid_n] = nil
+                        else
+                            eff_tool = active_map[pid_n]
+                            if not eff_tool then
+                                eff_tool = (tt_n == 4) and 2 or (p._android_stylus_btn and 3 or 1)
+                                active_map[pid_n] = eff_tool
+                            elseif eff_tool == 1 and p._android_stylus_btn then
+                                eff_tool = 3
+                                active_map[pid_n] = 3
+                            end
+                        end
+
+                        local slot = {
+                            slot = pid_n,
+                            id = is_up and -1 or pid_n,
+                            x = math.floor(target_ptr.x + 0.5),
+                            y = math.floor(target_ptr.y + 0.5),
+                            tool = eff_tool,
+                            pressure = target_ptr.p,
+                        }
+
+                        if is_down then
+                            local ok_h, consumed = pcall(p.handleStylusSlot, p, Device.input, slot)
+                            if ok_h and consumed then
+                                consumed_map[pid_n] = true
+                                return 7 -- AMOTION_EVENT_ACTION_HOVER_MOVE (silently ignored by KOReader)
+                            else
+                                consumed_map[pid_n] = false
+                            end
+                        elseif is_up then
+                            local was_consumed = consumed_map[pid_n]
+                            consumed_map[pid_n] = nil
+                            if was_consumed then
+                                pcall(p.handleStylusSlot, p, Device.input, slot)
+                                return 7
+                            end
+                        else
+                            if consumed_map[pid_n] then
+                                pcall(p.handleStylusSlot, p, Device.input, slot)
+                                return 7
+                            end
                         end
                     end
                 end
-                return orig_getAction(motion_event)
+                return action_raw
             end,
         }, {
             __index = real_lib,
@@ -548,10 +740,31 @@ function Pencil:setupStylusCallback()
         return nil
     end
 
+    -- Optional passive keyboard/key event observer for Stylus Signal Report (never blocks events)
+    if type(Input.handleKeyBoardEv) == "function" and not Input._kopencil_kb_observed then
+        local orig_kb = Input.handleKeyBoardEv
+        Input._kopencil_kb_observed = true
+        Input.handleKeyBoardEv = function(inp, ev)
+            if plugin.input_debug_mode and type(ev) == "table" then
+                plugin:writeDebugLog(string.format(
+                    "RAW_KEY_EV: type=%s code=%s val=%s mapped=%s",
+                    tostring(ev.type), tostring(ev.code), tostring(ev.value),
+                    tostring(inp.event_map and inp.event_map[ev.code])))
+            end
+            return orig_kb(inp, ev)
+        end
+    end
+
     -- Path A: KOReader 2026.07+ native stylus callback API
     if Input.registerStylusCallback then
         Input:registerStylusCallback(function(input, slot)
             plugin._native_stylus_seen = true
+            if plugin.input_debug_mode and type(slot) == "table" then
+                plugin:writeDebugLog(string.format(
+                    "NATIVE_STYLUS_CB: slot=%s id=%s x=%s y=%s tool=%s ndk_btn=%s",
+                    tostring(slot.slot), tostring(slot.id), tostring(slot.x),
+                    tostring(slot.y), tostring(slot.tool), tostring(plugin._android_stylus_btn)))
+            end
             if is_android and slot and slot.tool == 1 and plugin._android_stylus_btn then
                 slot.tool = 3
             end
@@ -575,8 +788,46 @@ function Pencil:setupStylusCallback()
         self._orig_handleTouchEv = Input.handleTouchEv
         local orig_fn = self._orig_handleTouchEv
         local active_stylus_slots = {}
+        local touch_syn_seq = 0
         Input.handleTouchEv = function(inp, ev)
+            if plugin.input_debug_mode and type(ev) == "table" then
+                -- Log key EV_ABS codes (SLOT=47, TOOL_TYPE=55, TRACKING_ID=57, PRESSURE=58)
+                if ev.type == 3 and (ev.code == 47 or ev.code == 55 or ev.code == 57 or ev.code == 58) then
+                    plugin:writeDebugLog(string.format("RAW_TOUCH_ABS: code=%d val=%s",
+                        ev.code, tostring(ev.value)))
+                end
+            end
             if ev and ev.type == 0 and ev.code == 0 and inp.MTSlots and #inp.MTSlots > 0 then
+                if plugin.input_debug_mode then
+                    touch_syn_seq = touch_syn_seq + 1
+                    local parts = {}
+                    local has_edge = false
+                    for _, slot in ipairs(inp.MTSlots) do
+                        if type(slot) == "table" then
+                            local sid = slot.slot or 0
+                            local eff = resolveSlotStylusTool(slot, active_stylus_slots)
+                            local ndk_tt = plugin._android_pointer_tool and plugin._android_pointer_tool[sid]
+                            if not slot.id or slot.id < 0 or touch_syn_seq <= 4 then
+                                has_edge = true
+                            end
+                            parts[#parts + 1] = string.format(
+                                "[slot=%s id=%s xy=(%s,%s) tool=%s ndk_tt=%s eff=%s]",
+                                tostring(slot.slot), tostring(slot.id),
+                                tostring(slot.x), tostring(slot.y),
+                                tostring(slot.tool), tostring(ndk_tt), tostring(eff))
+                        end
+                    end
+                    if has_edge or (touch_syn_seq % 8 == 0) then
+                        plugin:writeDebugLog(string.format(
+                            "TOUCH_SYN #%d (native_seen=%s ndk_hits=%d btn=%s): %s",
+                            touch_syn_seq, tostring(plugin._native_stylus_seen),
+                            plugin._android_ndk_hits or 0, tostring(plugin._android_stylus_btn),
+                            table.concat(parts, " ")))
+                    end
+                    if not (inp.MTSlots[1] and inp.MTSlots[1].id and inp.MTSlots[1].id >= 0) then
+                        touch_syn_seq = 0
+                    end
+                end
                 -- If native callback already fired on this device, skip Path B to avoid double-handling
                 if not plugin._native_stylus_seen then
                     local dominated = {}
@@ -735,7 +986,10 @@ function Pencil:handleStylusSlot(input, slot)
             self.pen_down = false
             if was_qt and not was_held then
                 self._quick_trigger_open_time = time.now()
-                self:showToolbarPanel()
+                UIManager:nextTick(function()
+                    self._quick_trigger_open_time = time.now()
+                    self:showToolbarPanel()
+                end)
             end
         elseif self._qt_down and not self._qt_held and self._qt_down_time then
             -- Live elapsed check on every stylus event (reliable even when UIManager timers wait!)
@@ -1934,12 +2188,12 @@ function Pencil:writeDebugLog(msg)
     end
 end
 
--- Clear the input signal report file and write device / hook diagnostics header
+-- Clear the input signal report file and write full device / Android NDK diagnostics header
 function Pencil:clearDebugLog()
     local log_path = self:getDebugLogPath()
     local f = io.open(log_path, "w")
     if f then
-        f:write("=== KOPencil Input Signal Report (v2.89) ===\n")
+        f:write("=== KOPencil Input Signal Report (v10.00-Android) ===\n")
         f:write("Started: " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n")
         local device_name = "unknown"
         if Device.model then
@@ -1969,6 +2223,25 @@ function Pencil:clearDebugLog()
                 tostring(self._stylus_runtime_hooked),
                 tostring(self:isEnabled())))
         end
+        if is_android then
+            local ok_a, android = pcall(require, "android")
+            local caps = self._android_ndk_caps or {}
+            f:write(string.format(
+                "Android: mod=%s lib_type=%s wrapped=%s proxy_ready=%s err=%s\n",
+                tostring(ok_a and type(android)),
+                tostring(ok_a and type(android) == "table" and type(android.lib)),
+                tostring(ok_a and type(android) == "table" and android._kopencil_lib_wrapped),
+                tostring(self._android_ndk_proxy_ready),
+                tostring(self._android_ndk_proxy_err)))
+            f:write(string.format(
+                "Android NDK caps: tool_type=%s button_state=%s source=%s pressure=%s xy=%s key_code=%s\n",
+                tostring(caps.tool_type), tostring(caps.button_state),
+                tostring(caps.source), tostring(caps.pressure),
+                tostring(caps.xy), tostring(caps.key_code)))
+            f:write(string.format(
+                "Android input_android loaded=%s\n",
+                tostring(package.loaded["ffi/input_android"] ~= nil)))
+        end
         f:write("============================================\n\n")
         f:close()
         logger.info("KOPencil: cleared input signal report at", log_path)
@@ -1982,21 +2255,11 @@ function Pencil:initDebugLog()
     self:writeDebugLog("Stylus signal report enabled (test: 1. Finger tap, 2. Stylus stroke, 3. Side-button stroke)")
 end
 
--- v2.89: Toggle Stylus Signal Report from Settings UI
+-- v3.00: Toggle Stylus Signal Report from Settings UI
 function Pencil:setInputDebugMode(v)
     self.input_debug_mode = (v == true)
-    local rpath = self:getDebugLogPath()
     if self.input_debug_mode then
         self:initDebugLog()
-        local f, err = io.open(rpath, "a")
-        local msg
-        if f then
-            f:close()
-            msg = "Stylus report ON:\n" .. tostring(rpath)
-        else
-            msg = "Stylus report FAILED:\n" .. tostring(rpath) .. "\n" .. tostring(err)
-        end
-        UIManager:show(InfoMessage:new{ text = msg, timeout = 4 })
     end
     self:saveSettings()
 end
@@ -2154,6 +2417,11 @@ function Pencil:isOverlayActive(x, y)
     -- If the top widget is our toolbar/strip, allow pen input outside of it.
     -- Docked strip stays open while drawing; floating popup closes on outside tap.
     if top == self._toolbar_widget and x and y and top.dimen then
+        -- Never auto-close a toolbar that just opened (e.g. stylus lift / micro-bounce on corner icon)
+        if (top._open_time and time.to_ms(time.now() - top._open_time) < 450)
+            or (self._quick_trigger_open_time and time.to_ms(time.now() - self._quick_trigger_open_time) < 450) then
+            return true
+        end
         local inside = x >= top.dimen.x and x < top.dimen.x + top.dimen.w
                    and y >= top.dimen.y and y < top.dimen.y + top.dimen.h
         if not inside then
@@ -5156,16 +5424,28 @@ function Pencil:getReflowReportPath()
     return DataStorage:getDataDir() .. "/kopencil_reflow_report.txt"
 end
 
--- v2.87: turn the EPUB Tracking Report on/off and force every stroke to be re-resolved
+-- v2.87 / v10.00: turn the EPUB Tracking Report on/off and force every stroke to be re-resolved
 function Pencil:setReflowDebugReport(v)
     self.reflow_debug_report = (v == true)
-    ReflowAnchor.setDebug(self.reflow_debug_report, self:getReflowReportPath())
+    local rpath = self:getReflowReportPath()
+    ReflowAnchor.setDebug(self.reflow_debug_report, rpath)
     for _, s in ipairs(self.strokes or {}) do
         s._reflow_key = nil
         s._reflow_resolved = nil
     end
     self:saveSettings()
     UIManager:setDirty(self.view, "ui")
+    if self.reflow_debug_report then
+        local f, err = io.open(rpath, "a")
+        local msg
+        if f then
+            f:close()
+            msg = "EPUB report ON:\n" .. tostring(rpath)
+        else
+            msg = "EPUB report FAILED:\n" .. tostring(rpath) .. "\n" .. tostring(err)
+        end
+        UIManager:show(InfoMessage:new{ text = msg, timeout = 4 })
+    end
 end
 
 -- Get the pencil strokes file path for this document

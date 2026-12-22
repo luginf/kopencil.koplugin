@@ -301,6 +301,7 @@ local function extractZip(zip_path, dest_dir)
     if ok_arc and Archiver and Archiver.Reader then
         local reader = Archiver.Reader:new()
         if reader:open(zip_path) then
+            local extracted_count = 0
             local ok_ext = pcall(function()
                 for entry in reader:iterate() do
                     if entry and entry.path then
@@ -312,14 +313,16 @@ local function extractZip(zip_path, dest_dir)
                             else
                                 local parent = full:match("^(.*)/[^/]+$")
                                 if parent then ensureDir(parent) end
-                                reader:extractToPath(full)
+                                if reader:extractToPath(entry.path, full) then
+                                    extracted_count = extracted_count + 1
+                                end
                             end
                         end
                     end
                 end
             end)
             pcall(reader.close, reader)
-            if ok_ext then return true end
+            if ok_ext and extracted_count > 0 then return true end
         end
     end
     -- Fallback: system unzip command (available on Linux/Kobo/Kindle)

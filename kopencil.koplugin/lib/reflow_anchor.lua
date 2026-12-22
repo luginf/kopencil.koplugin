@@ -731,7 +731,7 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
     end
     local is_highlighter = (stroke.tool == "highlighter" or stroke.tool == "accent")
     local is_open_line = (end_to_end_x >= bw * 0.58) and (path_len <= 1 or chord >= path_len * 0.70)
-    local is_flat_horizontal = (bw >= 20) and (is_highlighter or bw >= bh * 1.8)
+    local is_flat_horizontal = (bw >= 20) and (is_highlighter or bw >= bh * 2.6)
 
     -- 0. Rigid multi-stroke handwriting cohesion (ONLY for whitespace/margin notes!):
     -- NEVER hijack highlighters, underlines/spans, or strokes sitting directly on/under a different word!
@@ -740,9 +740,9 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
         local pa = prev_stroke.anchor
         local dt = abs((stroke.datetime or 0) - (prev_stroke.datetime or 0))
         if (pa.kind == "margin" or (pa.kind == "word" and not pa.enclosing))
-                and pa.xp0 and pa.xp1 and dt <= 4 then
+                and pa.xp0 and pa.xp1 and dt <= 8 then
             local pbbox = computeBbox(prev_stroke.points)
-            local near_limit = Screen and Screen.scaleBySize and Screen:scaleBySize(64) or 64
+            local near_limit = max(90, (Screen and Screen.scaleBySize and Screen:scaleBySize(96)) or 96)
             if pbbox and distBboxToBbox(bbox, pbbox) <= near_limit then
                 -- Check if the new stroke sits directly on or immediately under a DIFFERENT word
                 local direct_c = queryWordAt(doc, cx, cy, 8)
@@ -796,7 +796,7 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
             local box_y0 = min(w0.box.y, w1.box.y)
             local box_y1 = max(w0.box.y + w0.box.h, w1.box.y + w1.box.h)
             local box_h = max(1, box_y1 - box_y0)
-            local not_enclosing_height = is_highlighter or (bh <= max(box_h * 1.45, bw * 0.16))
+            local not_enclosing_height = is_highlighter or (bh <= max(box_h * 0.55, bw * 0.12))
             if not_enclosing_height then
                 local ref_x0 = w0.box.x
                 local ref_x1 = max(ref_x0 + 1, w1.box.x + w1.box.w)
@@ -902,10 +902,15 @@ function ReflowAnchor.capture(ui, stroke, prev_stroke)
     local below = (cy > w.box.y + w.box.h * 0.5)
     local ref_y = below and (w.box.y + w.box.h) or w.box.y
 
+    -- Tall freehand strokes/handwriting (>1.5x line height) or open curves are NEVER single-line enclosures!
+    local strict_enclosing = (not margin) and (is_enclosing == true)
+        and (bh <= w.box.h * 1.50)
+        and (not is_open_line)
+
     return {
         v = 5,
         kind = margin and "margin" or "word",
-        enclosing = (not margin) and (is_enclosing == true) or false,
+        enclosing = strict_enclosing,
         xp0 = w.xp0,
         xp1 = w.xp1,
         seg = w.seg,
@@ -1678,6 +1683,12 @@ local function resolveStrokeImpl(ui, stroke, page, view_key, layout_key, skip_pa
 
     -- Determine whether this stroke encloses/covers the anchor word (handles both v5 and legacy v4 anchors)
     local use_piecewise = (a.enclosing == true)
+    if use_piecewise and a.orig_h and a.orig_h > 0 then
+        local sb_chk = computeBbox(stroke.points or {})
+        if sb_chk and (sb_chk.y1 - sb_chk.y0) > a.orig_h * 1.55 then
+            use_piecewise = false
+        end
+    end
     if a.enclosing == nil and a.orig_bbox_x0 and a.orig_bbox_x1 then
         local ov_x = min(a.orig_bbox_x1, o1_x) - max(a.orig_bbox_x0, o0_x)
         if ov_x >= max(6, (o1_x - o0_x) * 0.35) then
@@ -1736,6 +1747,14 @@ function ReflowAnchor.setDebug(enabled, path)
     DBG.enabled = (enabled == true) and path ~= nil
     DBG.path = path
     DBG.last_header = nil
+    if DBG.enabled and DBG.path then
+        local f = io.open(DBG.path, "a")
+        if f then
+            f:write(string.format("\n=== KOPencil EPUB Tracking Report (v10.00-Android) enabled %s | screen=%dx%d ===\n",
+                os.date("%Y-%m-%d %H:%M:%S"), Screen:getWidth(), Screen:getHeight()))
+            f:close()
+        end
+    end
 end
 
 function ReflowAnchor.isDebugEnabled()
@@ -1828,8 +1847,15 @@ function ReflowAnchor.resolveStroke(ui, stroke, page, view_key, layout_key, skip
     end
     local was_cached = stroke and stroke._reflow_key == view_key and stroke._reflow_resolved ~= nil
     local res, status = resolveStrokeImpl(ui, stroke, page, view_key, layout_key, skip_page_check)
-    if not was_cached and stroke and stroke.anchor and ui and ui.rolling then
-        pcall(logResolve, ui, stroke, page, res, status, layout_key)
+    if not was_cached and stroke and ui and ui.rolling then
+        if stroke.anchor then
+            pcall(logResolve, ui, stroke, page, res, status, layout_key)
+        else
+            local sb = computeBbox(stroke.points or {})
+            dbgWrite(string.format("#%s NO_ANCHOR tool=%s status=%s page=%s stroke=%s",
+                tostring(stroke.datetime or "?"), tostring(stroke.tool), tostring(status), tostring(page),
+                sb and string.format("%d,%d-%d,%d", floor(sb.x0), floor(sb.y0), floor(sb.x1), floor(sb.y1)) or "-"))
+        end
     end
     return res, status
 end
